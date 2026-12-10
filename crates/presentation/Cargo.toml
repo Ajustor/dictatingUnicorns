@@ -4,6 +4,7 @@ description = "Views of dictatingUnicorns, drawn with egui and unicorns-ui."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

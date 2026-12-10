@@ -4,6 +4,7 @@ description = "Business types and pure rules of dictatingUnicorns. Depends on st
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

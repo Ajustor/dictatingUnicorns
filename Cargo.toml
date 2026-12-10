@@ -6,6 +6,7 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
+license = "MIT"
 
 # Only the dependencies used so far (cargo warns about the others). Each
 # milestone adds its own (whisper-rs, cpal, enigo…), with
