@@ -43,6 +43,8 @@ struct DictatingUnicorns {
     /// « Quitter » was chosen: the window really closes.
     quitting: bool,
     update_news: crossbeam_channel::Receiver<presentation::update_news::UpdateNews>,
+    /// What the current dictation typed, for the floating bubble.
+    bubble: presentation::bubble::Bubble,
 }
 
 impl DictatingUnicorns {
@@ -107,13 +109,14 @@ impl DictatingUnicorns {
             settings_form: None,
             updates,
             update_news,
+            bubble: presentation::bubble::Bubble::new(),
         }
     }
 
     /// What the tray asked, and the window's close button: with a tray, the
     /// window is minimized and the app keeps listening for the hotkeys. Not
-    /// hidden: a hidden window gets no frame, so neither the listening
-    /// indicator nor the tray's actions would show. An update waiting for
+    /// hidden: a hidden window gets no frame, so neither the dictation
+    /// bubble nor the tray's actions would show. An update waiting for
     /// the app to quit makes the close button quit.
     fn tray(&mut self, ctx: &egui::Context) {
         let actions = self
@@ -231,6 +234,24 @@ impl DictatingUnicorns {
         )
     }
 
+    /// The floating bubble, while dictating and a moment after.
+    fn show_bubble(&self, ctx: &egui::Context, level: f32) {
+        let now = std::time::Instant::now();
+        let Some(view) = self.bubble.view(self.status.session, now) else {
+            return;
+        };
+        let mode = presentation::status::mode_label(self.status.mode);
+        let chip = match &self.status.switch_hotkey {
+            Some(key) => format!("{mode} · {key}"),
+            None => mode.to_string(),
+        };
+        presentation::bubble::show(ctx, &view, &chip, level);
+        // Wake up when its moment is over, to hide it.
+        if let Some(until) = self.bubble.linger_until() {
+            ctx.request_repaint_after(until.saturating_duration_since(now));
+        }
+    }
+
     /// Takes in what the threads said since the last frame.
     fn listen(&mut self) {
         for news in self.update_news.try_iter() {
@@ -246,14 +267,18 @@ impl DictatingUnicorns {
         for model in channels.model.try_iter() {
             self.status.model = model;
         }
+        let now = std::time::Instant::now();
         for event in channels.service.try_iter() {
             match event {
                 ServiceEvent::State(state) => {
                     if state == SessionState::Listening {
                         self.status.notice = None;
                     }
+                    log::debug!("session : {state:?}");
                     self.status.session = state;
+                    self.bubble.state_changed(state, now);
                 }
+                ServiceEvent::Typed(actions) => self.bubble.typed(&actions, now),
                 ServiceEvent::NothingHeard => {
                     self.status.notice = Some("Rien entendu.".into());
                 }
@@ -350,7 +375,7 @@ impl eframe::App for DictatingUnicorns {
             .channels
             .as_ref()
             .map_or(0.0, |channels| channels.meter.level());
-        presentation::indicator::show(ctx, self.status.session, level);
+        self.show_bubble(ctx, level);
         let keys = self.keys();
         let from_settings = self
             .settings_form

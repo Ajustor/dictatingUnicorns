@@ -2,8 +2,8 @@
 //!
 //! A view holds no logic: it reads a view model and returns intents.
 
+pub mod bubble;
 pub mod i18n;
-pub mod indicator;
 pub mod intent;
 pub mod main_window;
 pub mod settings_form;

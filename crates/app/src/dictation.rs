@@ -31,7 +31,7 @@ pub struct Channels {
     pub service: Receiver<ServiceEvent>,
     pub model: Receiver<ModelStatus>,
     pub requests: Sender<Request>,
-    /// The microphone's level, for the listening indicator.
+    /// The microphone's level, for the dictation bubble.
     pub meter: Meter,
 }
 

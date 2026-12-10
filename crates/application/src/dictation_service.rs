@@ -73,6 +73,9 @@ pub enum ServiceEvent {
     /// Hide the preview bubble.
     PreviewClosed,
     ModeChanged(DictationMode),
+    /// What went through the keyboard, for the dictation bubble: a
+    /// sentence typed, or erased by « efface ça ».
+    Typed(Vec<Action>),
     /// A press was ignored: a dictation is under way.
     Busy,
     /// The dictation ended without anything to type.
@@ -503,6 +506,9 @@ impl DictationService {
         }
         .execute(&pending.actions);
         self.history.apply(&ran.typed);
+        if !ran.typed.is_empty() {
+            self.emit(ServiceEvent::Typed(ran.typed));
+        }
         for mode in ran.modes {
             self.switch_mode(mode);
         }
@@ -658,6 +664,7 @@ mod tests {
             rig.events(),
             vec![
                 ServiceEvent::State(SessionState::Transcribing),
+                ServiceEvent::Typed(vec![Action::Type("Bonjour tout le monde.".into())]),
                 ServiceEvent::State(SessionState::Idle),
             ]
         );
@@ -704,6 +711,7 @@ mod tests {
             vec![
                 ServiceEvent::State(SessionState::Idle),
                 ServiceEvent::PreviewClosed,
+                ServiceEvent::Typed(vec![Action::Type("Bonjour Paul.".into())]),
             ]
         );
     }
@@ -1036,6 +1044,42 @@ mod tests {
         rig.dictate();
         assert_eq!(rig.keys.all(), vec![]);
         assert!(rig.events().contains(&ServiceEvent::NothingHeard));
+    }
+
+    fn typed(events: Vec<ServiceEvent>) -> Vec<Vec<Action>> {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                ServiceEvent::Typed(actions) => Some(actions),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_was_typed_is_told_to_the_bubble() {
+        let mut rig = Rig::new(Settings::default(), &["Bonjour.", "Efface ça."]);
+        rig.dictate();
+        rig.dictate();
+        assert_eq!(
+            typed(rig.events()),
+            vec![
+                vec![Action::Type("Bonjour.".into())],
+                vec![Action::Backspace(8)]
+            ]
+        );
+    }
+
+    #[test]
+    fn each_sentence_is_told_while_the_key_is_still_held() {
+        let mut rig = streaming_rig(Settings::default(), &["Bonjour."], sentences(1));
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.finish_transcription();
+        assert_eq!(
+            typed(rig.events()),
+            vec![vec![Action::Type("Bonjour.".into())]]
+        );
     }
 
     #[test]
