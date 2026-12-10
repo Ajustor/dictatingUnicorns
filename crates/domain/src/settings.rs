@@ -163,7 +163,7 @@ impl Default for Settings {
             trigger: TriggerMode::Hold,
             microphone: None,
             dictation_hotkey: Hotkey::default(),
-            read_selection_hotkey: None,
+            read_selection_hotkey: Hotkey::new(HotkeyKey::Function(10), HotkeyModifiers::NONE).ok(),
             switch_mode_hotkey: Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE).ok(),
             default_mode: DictationMode::Text,
             preview: false,
@@ -261,6 +261,14 @@ mod tests {
     #[test]
     fn f8_switches_the_mode_by_default() {
         assert_eq!(Settings::default().switch_mode_hotkey, Some(f8()));
+    }
+
+    #[test]
+    fn f10_reads_the_selection_by_default() {
+        assert_eq!(
+            Settings::default().read_selection_hotkey,
+            Hotkey::new(HotkeyKey::Function(10), HotkeyModifiers::NONE).ok()
+        );
     }
 
     #[test]

@@ -148,8 +148,17 @@ impl DictatingUnicorns {
             .switch_hotkey
             .as_deref()
             .map_or_else(String::new, |key| format!(" · changer de mode : {key}"));
+        let read = self
+            .settings
+            .read_selection_hotkey
+            .map_or_else(String::new, |key| {
+                format!(
+                    " · lire la sélection : {}",
+                    hotkey_label(&key, cfg!(target_os = "macos"))
+                )
+            });
         format!(
-            "Dicter : {}{mode} (touches modifiables dans settings.toml)",
+            "Dicter : {}{mode}{read} (touches modifiables dans settings.toml)",
             self.status.hotkey
         )
     }
@@ -240,6 +249,15 @@ fn register_hotkeys(
             }),
         None => Ok(None),
     };
+    // Reading aloud is optional too: taken elsewhere, it is only logged.
+    if let Some(hotkey) = settings.read_selection_hotkey {
+        if let Err(e) = hotkeys.register(&HotkeyBinding {
+            action: HotkeyAction::ReadSelection,
+            hotkey,
+        }) {
+            log::warn!("touche de lecture : {e}");
+        }
+    }
     Ok((hotkeys, switch))
 }
 

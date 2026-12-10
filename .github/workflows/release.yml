@@ -76,7 +76,7 @@ jobs:
           apt-get -o Acquire::Retries=5 update
           DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             git curl ca-certificates build-essential pkg-config file cmake clang libclang-dev libssl-dev \
-            libasound2-dev libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxcb1-dev libwayland-dev
+            libasound2-dev libspeechd-dev libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxcb1-dev libwayland-dev
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

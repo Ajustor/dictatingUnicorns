@@ -33,7 +33,7 @@ jobs:
       # cpal needs ALSA's headers on Linux.
       - name: Linux audio headers
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libspeechd-dev
 
       - name: cargo fmt
         run: cargo fmt --all --check

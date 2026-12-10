@@ -36,6 +36,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 enigo = "0.6"
 global-hotkey = "0.11"
+tts = "0.26"
+arboard = "3.7"
 # `platform-verifier`: the system's certificates, as Coding Unicorns, so the
 # download works behind a company proxy.
 ureq = { version = "3", features = ["platform-verifier"] }

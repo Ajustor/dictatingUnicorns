@@ -1,5 +1,5 @@
-//! Stand-ins for the ports that come with milestone 6 (speech synthesis,
-//! selection, sounds). They do nothing and say so in the log.
+//! Stand-ins for a port whose adapter could not start (or, for the sound
+//! cues, is not there yet).
 
 use application::errors::{OutputError, TtsError};
 use application::ports::{Cue, KeyboardOutput, SelectionReader, SoundCue, SpeechSynthesizer};
@@ -9,9 +9,9 @@ use domain::action::Action;
 pub struct NoVoice;
 
 impl SpeechSynthesizer for NoVoice {
-    fn speak(&mut self, text: &str) -> Result<(), TtsError> {
-        log::info!("lecture à voix haute (jalon 6) : {text}");
-        Ok(())
+    /// Used when the system has no speech engine: says so.
+    fn speak(&mut self, _text: &str) -> Result<(), TtsError> {
+        Err(TtsError::NoVoice)
     }
 
     fn stop(&mut self) {}

@@ -9,4 +9,5 @@ pub mod output;
 pub mod placeholders;
 pub mod settings;
 pub mod stt;
+pub mod tts;
 pub mod vad;

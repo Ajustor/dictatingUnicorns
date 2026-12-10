@@ -71,7 +71,8 @@ struct SettingsFile {
     /// Its name as the system gives it; "" for the system's default one.
     microphone: String,
     dictation_hotkey: HotkeyFile,
-    read_selection_hotkey: Option<HotkeyFile>,
+    /// Always written, like the mode key: `key = ""` turns it off.
+    read_selection_hotkey: HotkeyFile,
     /// Always written: `key = ""` turns it off (left out, it would come
     /// back as the default F8).
     switch_mode_hotkey: HotkeyFile,
@@ -106,7 +107,8 @@ impl From<&Settings> for SettingsFile {
             read_selection_hotkey: settings
                 .read_selection_hotkey
                 .as_ref()
-                .map(HotkeyFile::from),
+                .map(HotkeyFile::from)
+                .unwrap_or_else(HotkeyFile::none),
             switch_mode_hotkey: settings
                 .switch_mode_hotkey
                 .as_ref()
@@ -159,11 +161,10 @@ impl SettingsFile {
                 other => return Err(wrong("trigger", other)),
             },
             dictation_hotkey: self.dictation_hotkey.to_hotkey()?,
-            read_selection_hotkey: self
-                .read_selection_hotkey
-                .as_ref()
-                .map(HotkeyFile::to_hotkey)
-                .transpose()?,
+            read_selection_hotkey: match self.read_selection_hotkey.key.as_str() {
+                "" => None,
+                _ => Some(self.read_selection_hotkey.to_hotkey()?),
+            },
             switch_mode_hotkey: match self.switch_mode_hotkey.key.as_str() {
                 "" => None,
                 _ => Some(self.switch_mode_hotkey.to_hotkey()?),
@@ -396,6 +397,15 @@ mod tests {
         assert_eq!(
             settings.switch_mode_hotkey,
             Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE).ok()
+        );
+    }
+
+    #[test]
+    fn an_older_file_gets_f10_to_read_the_selection() {
+        let settings = load_text("trigger = \"hold\"\n").expect("loads");
+        assert_eq!(
+            settings.read_selection_hotkey,
+            Hotkey::new(HotkeyKey::Function(10), HotkeyModifiers::NONE).ok()
         );
     }
 

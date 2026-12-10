@@ -17,9 +17,11 @@ use crossbeam_channel::{select, Receiver, Sender};
 use domain::settings::Settings;
 use infrastructure::audio::cpal_recorder::{CpalRecorder, Meter};
 use infrastructure::models::http_model_store::HttpModelStore;
+use infrastructure::output::clipboard_selection::ClipboardSelection;
 use infrastructure::output::enigo_keyboard::EnigoKeyboard;
 use infrastructure::placeholders::{NoCues, NoKeyboard, NoSelection, NoVoice};
 use infrastructure::stt::whisper_stt::WhisperStt;
+use infrastructure::tts::system_tts::SystemTts;
 use infrastructure::vad::energy::EnergyDetector;
 use infrastructure::vad::silero::SileroVad;
 use presentation::status::ModelStatus;
@@ -162,12 +164,26 @@ fn ports(recorder: CpalRecorder) -> Ports {
             Box::new(EnergyDetector::default())
         }
     };
+    let voice: Box<dyn application::ports::SpeechSynthesizer> = match SystemTts::new() {
+        Ok(tts) => Box::new(tts),
+        Err(e) => {
+            log::error!("lecture à voix haute indisponible : {e}");
+            Box::new(NoVoice)
+        }
+    };
+    let selection: Box<dyn application::ports::SelectionReader> = match ClipboardSelection::new() {
+        Ok(selection) => Box::new(selection),
+        Err(e) => {
+            log::error!("lecture de la sélection indisponible : {e}");
+            Box::new(NoSelection)
+        }
+    };
     Ports {
         recorder: Box::new(recorder),
         detector,
         keyboard,
-        voice: Box::new(NoVoice),
-        selection: Box::new(NoSelection),
+        voice,
+        selection,
         cues: Box::new(NoCues),
     }
 }
