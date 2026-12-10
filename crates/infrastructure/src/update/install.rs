@@ -184,16 +184,17 @@ mod tests {
 
     #[test]
     fn program_files_means_an_msi_install() {
-        let pf = Some(std::ffi::OsString::from(r"C:\Program Files"));
+        // Paths read the same on every system the tests run on.
+        let pf = Some(std::ffi::OsString::from("/programs"));
         assert_eq!(
             kind_for_location(
-                Some(PathBuf::from(r"C:\Program Files\dictatingUnicorns\a.exe")),
+                Some(PathBuf::from("/programs/dictatingUnicorns/a.exe")),
                 pf.clone()
             ),
             InstallKind::Msi
         );
         assert_eq!(
-            kind_for_location(Some(PathBuf::from(r"C:\Users\x\a.exe")), pf),
+            kind_for_location(Some(PathBuf::from("/home/x/a.exe")), pf),
             InstallKind::ReplaceBinary
         );
         assert_eq!(kind_for_location(None, None), InstallKind::ReplaceBinary);
