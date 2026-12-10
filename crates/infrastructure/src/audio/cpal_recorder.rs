@@ -279,4 +279,23 @@ mod tests {
         println!("{names:#?}");
         assert!(names.iter().all(|name| !name.is_empty()));
     }
+
+    /// Opens each microphone by its name and records half a second: rates
+    /// and channel counts differ from one to another (a Bluetooth headset).
+    #[test]
+    #[ignore = "needs the machine's microphones"]
+    fn each_microphone_records_when_chosen_by_name() {
+        for name in CpalMicrophones.names().expect("listed") {
+            let mut recorder = CpalRecorder::new();
+            recorder.use_microphone(Some(&name));
+            recorder.start().expect("started");
+            thread::sleep(std::time::Duration::from_millis(500));
+            let clip = recorder.stop().expect("stopped");
+            println!("{name}: {:?}", clip.duration());
+            assert!(
+                clip.duration() > std::time::Duration::from_millis(250),
+                "{name} gave too little"
+            );
+        }
+    }
 }
