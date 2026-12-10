@@ -4,10 +4,11 @@
 mod dictation;
 
 use application::dictation_service::ServiceEvent;
-use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource};
+use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource, SettingsRepository};
 use domain::session::SessionState;
 use domain::settings::Settings;
 use infrastructure::hotkeys::global_hotkeys::GlobalHotkeys;
+use infrastructure::settings::toml_settings::TomlSettings;
 use presentation::i18n;
 use presentation::status::{hotkey_label, ModelStatus, Status};
 
@@ -27,12 +28,14 @@ impl DictatingUnicorns {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let palettes = unicorns_ui::Palettes::family();
         unicorns_ui::install(&cc.egui_ctx, &palettes, egui::ThemePreference::System);
-        let settings = Settings::default();
+        let (settings, notice) = load_settings();
         let mut status = Status {
             model: ModelStatus::Loading,
             session: SessionState::Idle,
             hotkey: hotkey_label(&settings.dictation_hotkey, cfg!(target_os = "macos")),
-            notice: None,
+            trigger: settings.trigger,
+            mode: settings.default_mode,
+            notice,
         };
         // On the window's thread: global hotkeys need its event loop.
         let hotkeys = register_hotkeys(&settings)
@@ -78,11 +81,36 @@ impl DictatingUnicorns {
                     log::warn!("dictée : {error}");
                     self.status.notice = Some(error.to_string());
                 }
-                // The preview bubble and the mode pill come with milestone 6.
-                ServiceEvent::Preview { .. }
-                | ServiceEvent::PreviewClosed
-                | ServiceEvent::ModeChanged(_) => {}
+                // The preview bubble comes with milestone 6.
+                ServiceEvent::ModeChanged(mode) => self.status.mode = mode,
+                ServiceEvent::Preview { .. } | ServiceEvent::PreviewClosed => {}
             }
+        }
+    }
+}
+
+/// The settings from `settings.toml`, written with the defaults the first
+/// time so they can be edited by hand until the settings window comes. On
+/// a bad file: the defaults, and why.
+fn load_settings() -> (Settings, Option<String>) {
+    let Some(store) = TomlSettings::in_config_dir() else {
+        return (Settings::default(), None);
+    };
+    match store.load() {
+        Ok(settings) => {
+            if !store.exists() {
+                if let Err(e) = store.save(&settings) {
+                    log::warn!("{e}");
+                }
+            }
+            (settings, None)
+        }
+        Err(e) => {
+            log::warn!("{e}");
+            (
+                Settings::default(),
+                Some(format!("{e} ; réglages par défaut")),
+            )
         }
     }
 }

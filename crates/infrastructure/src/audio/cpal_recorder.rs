@@ -11,10 +11,11 @@ use application::ports::AudioRecorder;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
-use super::convert::{to_mono, to_whisper_rate};
+use super::convert::{to_mono, StreamResampler};
 
 enum Command {
     Start(crossbeam_channel::Sender<Result<(), AudioError>>),
+    Drain(crossbeam_channel::Sender<Result<AudioClip, AudioError>>),
     Stop(crossbeam_channel::Sender<Result<AudioClip, AudioError>>),
 }
 
@@ -65,6 +66,10 @@ impl AudioRecorder for CpalRecorder {
         self.ask(Command::Start)
     }
 
+    fn drain(&mut self) -> Result<AudioClip, AudioError> {
+        self.ask(Command::Drain)
+    }
+
     fn stop(&mut self) -> Result<AudioClip, AudioError> {
         self.ask(Command::Stop)
     }
@@ -78,7 +83,17 @@ impl AudioRecorder for CpalRecorder {
 struct Recording {
     _stream: cpal::Stream,
     samples: Arc<Mutex<Vec<f32>>>,
-    rate: u32,
+    /// From the microphone's rate to 16 kHz, across drains.
+    resampler: StreamResampler,
+}
+
+impl Recording {
+    /// What the microphone gave since the last call, at 16 kHz.
+    fn take(&mut self) -> Vec<f32> {
+        let samples =
+            std::mem::take(&mut *self.samples.lock().unwrap_or_else(PoisonError::into_inner));
+        self.resampler.push(&samples)
+    }
 }
 
 fn audio_thread(commands: &crossbeam_channel::Receiver<Command>, level: &Arc<AtomicU32>) {
@@ -89,16 +104,21 @@ fn audio_thread(commands: &crossbeam_channel::Receiver<Command>, level: &Arc<Ato
                 let started = open(level).map(|r| recording = Some(r));
                 let _ = reply.send(started);
             }
+            Command::Drain(reply) => {
+                let clip = match &mut recording {
+                    Some(r) => Ok(AudioClip::new(r.take())),
+                    None => Err(AudioError::NotRecording),
+                };
+                let _ = reply.send(clip);
+            }
             Command::Stop(reply) => {
                 let clip = match recording.take() {
-                    Some(r) => {
-                        let rate = r.rate;
-                        let samples = std::mem::take(
-                            &mut *r.samples.lock().unwrap_or_else(PoisonError::into_inner),
-                        );
+                    Some(mut r) => {
+                        let mut samples = r.take();
+                        samples.extend(r.resampler.finish());
                         drop(r);
                         level.store(0, Ordering::Relaxed);
-                        Ok(AudioClip::new(to_whisper_rate(&samples, rate)))
+                        Ok(AudioClip::new(samples))
                     }
                     None => Err(AudioError::NotRecording),
                 };
@@ -134,7 +154,7 @@ fn open(level: &Arc<AtomicU32>) -> Result<Recording, AudioError> {
     Ok(Recording {
         _stream: stream,
         samples,
-        rate,
+        resampler: StreamResampler::new(rate),
     })
 }
 

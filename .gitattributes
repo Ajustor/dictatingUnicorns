@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.wav binary
+*.raw binary
+*.onnx binary

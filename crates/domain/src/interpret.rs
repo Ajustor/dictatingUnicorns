@@ -539,6 +539,10 @@ mod tests {
         vec![typed("12"), key(Key::Tab), typed("13"), key(Key::Tab)]
     )]
     #[case("Cellule précédente.", vec![Combo(Modifier::Shift, Key::Tab)])]
+    // Whisper hears the plural now and then.
+    #[case("12,5, cellules suivantes", vec![typed("12,5"), key(Key::Tab)])]
+    #[case("Cellules précédentes.", vec![Combo(Modifier::Shift, Key::Tab)])]
+    #[case("Lignes suivantes.", vec![key(Key::Enter)])]
     #[case("remonter", vec![key(Key::Up)])]
     #[case("descendre", vec![key(Key::Down)])]
     #[case("valider", vec![key(Key::Enter)])]

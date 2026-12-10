@@ -2,21 +2,29 @@
 //! the use cases, and what happens goes to the UI as [`ServiceEvent`]s.
 //!
 //! It runs on the worker thread. Transcribing is slow, so it is not done
-//! here: once listening stops, the worker takes the speech with
-//! [`DictationService::take_speech`], has the engine transcribe it on
-//! another thread, and hands the result back with
-//! [`DictationService::transcribed`]. Hotkey presses meanwhile are heard
-//! and ignored with a beep.
+//! here: the worker takes the speech with [`DictationService::take_speech`],
+//! has the engine transcribe it on another thread, and hands the result
+//! back with [`DictationService::transcribed`]. Hotkey presses meanwhile
+//! are heard and ignored with a beep.
+//!
+//! Sentence by sentence: while listening, the worker calls
+//! [`DictationService::tick`], and each sentence ended by a pause goes to
+//! the engine and is typed at once, the key still held. Not with the
+//! preview (one text to review), nor with a held modifier (Ctrl down would
+//! turn the typing into shortcuts): then everything waits for the release.
+
+use std::collections::VecDeque;
 
 use domain::action::Action;
 use domain::command::CommandGrammar;
 use domain::history::DictationHistory;
 use domain::interpret::interpret;
-use domain::mode::DictationMode;
+use domain::mode::{DictationMode, TriggerMode};
 use domain::session::{Effect, Session, SessionConfig, SessionEvent, SessionState};
 use domain::settings::Settings;
 use domain::transcript::Transcript;
 
+use crate::audio::AudioClip;
 use crate::errors::{DictationError, SttError};
 use crate::ports::{
     AudioRecorder, Cue, HotkeyAction, HotkeyEvent, KeyState, KeyboardOutput, SelectionReader,
@@ -26,7 +34,7 @@ use crate::use_cases::read_back::ReadBack;
 use crate::use_cases::read_selection::ReadSelection;
 use crate::use_cases::run_actions::RunActions;
 use crate::use_cases::start_dictation::StartDictation;
-use crate::use_cases::stop_dictation::{Captured, Speech, StopDictation};
+use crate::use_cases::stop_dictation::{Captured, Speech, StopDictation, MIN_SPEECH};
 use crate::use_cases::switch_mode::{Announcements, SwitchMode};
 use crate::use_cases::transcribe::Heard;
 
@@ -67,8 +75,17 @@ pub struct DictationService {
     mode: DictationMode,
     session: Session,
     history: DictationHistory,
-    /// The speech waiting for the engine.
-    speech: Option<Speech>,
+    /// The speech waiting for the engine, in order.
+    queue: VecDeque<Speech>,
+    /// Speech handed to the engine (or waiting) whose result is not back.
+    in_flight: usize,
+    /// Whether this dictation types sentence by sentence.
+    streaming: bool,
+    /// Whether this dictation sent speech to the engine already.
+    sent: bool,
+    /// Whether this dictation typed something, or failed.
+    typed: bool,
+    failed: bool,
     /// The transcript waiting in the preview, or about to be typed.
     pending: Option<Pending>,
     announcements: Announcements,
@@ -95,7 +112,12 @@ impl DictationService {
             settings,
             session: Session::new(),
             history: DictationHistory::new(),
-            speech: None,
+            queue: VecDeque::new(),
+            in_flight: 0,
+            streaming: false,
+            sent: false,
+            typed: false,
+            failed: false,
             pending: None,
             announcements,
             events,
@@ -136,14 +158,40 @@ impl DictationService {
         }
     }
 
-    /// The speech to transcribe, once listening has stopped.
-    pub fn take_speech(&mut self) -> Option<Speech> {
-        self.speech.take()
+    /// Called often (every 100 ms) by the worker: while listening, the
+    /// sentences ended by a pause go to the engine.
+    pub fn tick(&mut self) {
+        if !self.streaming || self.state() != SessionState::Listening {
+            return;
+        }
+        match self.ports.recorder.drain() {
+            Ok(sound) => {
+                let segments = self.ports.detector.feed(&sound);
+                self.send(segments);
+            }
+            Err(error) => {
+                self.failed = true;
+                self.emit(ServiceEvent::Failed(error.into()));
+            }
+        }
     }
 
-    /// The engine's result for the speech taken with `take_speech`.
+    /// The next speech to transcribe, in order.
+    pub fn take_speech(&mut self) -> Option<Speech> {
+        self.queue.pop_front()
+    }
+
+    /// The engine's result for the oldest speech taken with `take_speech`.
     pub fn transcribed(&mut self, heard: Result<Heard, SttError>) {
-        if self.state() != SessionState::Transcribing {
+        if self.in_flight == 0 {
+            return;
+        }
+        self.in_flight -= 1;
+        if self.streaming {
+            self.sentence(heard);
+            if self.state() == SessionState::Transcribing && self.in_flight == 0 {
+                self.conclude();
+            }
             return;
         }
         match heard {
@@ -274,7 +322,67 @@ impl DictationService {
         }
     }
 
+    /// Sentence by sentence: unless the preview is on, or the hotkey has
+    /// a modifier held down during the whole dictation.
+    fn streams(&self) -> bool {
+        let m = self.settings.dictation_hotkey.modifiers();
+        let held = m.primary || m.alt || m.shift;
+        !self.settings.preview && (self.settings.trigger == TriggerMode::Toggle || !held)
+    }
+
+    /// Segments of speech to the engine, the too-short ones left out.
+    fn send(&mut self, segments: Vec<AudioClip>) {
+        for segment in segments {
+            if segment.duration() >= MIN_SPEECH {
+                self.queue.push_back(Speech {
+                    segments: vec![segment],
+                    follows: self.sent,
+                });
+                self.sent = true;
+                self.in_flight += 1;
+            }
+        }
+    }
+
+    /// One sentence back from the engine: typed at once.
+    fn sentence(&mut self, heard: Result<Heard, SttError>) {
+        match heard {
+            Ok(Heard::Speech(transcript)) => {
+                let actions = interpret(&transcript, self.mode, &self.grammar, &self.history);
+                if !actions.is_empty() {
+                    self.pending = Some(Pending {
+                        text: transcript.text,
+                        actions,
+                    });
+                    self.type_pending();
+                    self.typed = true;
+                }
+            }
+            Ok(Heard::Nothing) => {}
+            Err(error) => {
+                self.failed = true;
+                self.emit(ServiceEvent::Failed(error.into()));
+            }
+        }
+    }
+
+    /// The released dictation has all its sentences back.
+    fn conclude(&mut self) {
+        if self.typed {
+            // Everything is typed already: nothing pending to type.
+            self.feed(SessionEvent::TranscriptReady);
+        } else if self.failed {
+            self.feed(SessionEvent::Failed);
+        } else {
+            self.nothing_heard();
+        }
+    }
+
     fn start(&mut self) {
+        self.streaming = self.streams();
+        self.sent = false;
+        self.typed = false;
+        self.failed = false;
         let started = StartDictation {
             recorder: &mut *self.ports.recorder,
             cues: &mut *self.ports.cues,
@@ -289,6 +397,10 @@ impl DictationService {
 
     /// Stops listening and keeps the speech for the engine.
     fn stop(&mut self) {
+        if self.streaming {
+            self.stop_streaming();
+            return;
+        }
         let captured = StopDictation {
             recorder: &mut *self.ports.recorder,
             detector: &mut *self.ports.detector,
@@ -297,11 +409,40 @@ impl DictationService {
         }
         .execute();
         match captured {
-            Ok(Captured::Speech(speech)) => self.speech = Some(speech),
+            Ok(Captured::Speech(speech)) => {
+                self.queue.push_back(speech);
+                self.in_flight += 1;
+            }
             Ok(Captured::Nothing) => self.nothing_heard(),
             Err(error) => {
                 self.emit(ServiceEvent::Failed(error.into()));
                 self.feed(SessionEvent::Failed);
+            }
+        }
+    }
+
+    /// The release, sentence by sentence: the last sound to the engine.
+    fn stop_streaming(&mut self) {
+        let rest = self.ports.recorder.stop();
+        if self.settings.sound_feedback {
+            self.ports.cues.play(Cue::Stop);
+        }
+        match rest {
+            Ok(sound) => {
+                let mut segments = self.ports.detector.feed(&sound);
+                segments.extend(self.ports.detector.finish());
+                self.send(segments);
+                if self.in_flight == 0 {
+                    self.conclude();
+                }
+            }
+            Err(error) => {
+                self.ports.detector.finish();
+                self.emit(ServiceEvent::Failed(error.into()));
+                self.failed = true;
+                if self.in_flight == 0 {
+                    self.conclude();
+                }
             }
         }
     }
@@ -352,6 +493,7 @@ fn grammar_of(settings: &Settings) -> CommandGrammar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::AudioClip;
     use crate::errors::{AudioError, OutputError};
     use crate::fakes::{
         FakeRecorder, FixedSelection, Log, PassThroughVad, RecordingKeyboard, ScriptedStt,
@@ -361,6 +503,8 @@ mod tests {
     use crate::use_cases::transcribe::TranscribeSpeech;
     use domain::action::Key;
     use domain::mode::TriggerMode;
+    use domain::settings::{Hotkey, HotkeyKey, HotkeyModifiers};
+    use std::time::Duration;
 
     struct Rig {
         service: DictationService,
@@ -424,7 +568,7 @@ mod tests {
         }
 
         fn finish_transcription(&mut self) {
-            if let Some(speech) = self.service.take_speech() {
+            while let Some(speech) = self.service.take_speech() {
                 let heard = TranscribeSpeech {
                     engine: &self.engine,
                 }
@@ -593,6 +737,229 @@ mod tests {
             .contains(&ServiceEvent::Failed(DictationError::Stt(
                 SttError::ModelNotLoaded
             ))));
+    }
+
+    /// A recorder whose drains give one sentence each (the fake detector
+    /// ends a segment on every sound), and nothing at the release.
+    fn sentences(count: usize) -> FakeRecorder {
+        FakeRecorder::streaming(
+            vec![AudioClip::silence(Duration::from_secs(1)); count],
+            AudioClip::default(),
+        )
+    }
+
+    fn streaming_rig(settings: Settings, heard: &[&str], recorder: FakeRecorder) -> Rig {
+        Rig::with(settings, heard, recorder, None)
+    }
+
+    #[test]
+    fn a_pause_types_the_sentence_while_the_key_is_still_held() {
+        let mut rig = streaming_rig(Settings::default(), &["Bonjour."], sentences(1));
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.finish_transcription();
+        assert_eq!(rig.keys.all(), vec![Action::Type("Bonjour.".into())]);
+        assert_eq!(rig.service.state(), SessionState::Listening);
+
+        rig.key(KeyState::Released);
+        assert_eq!(rig.service.state(), SessionState::Idle);
+        let events = rig.events();
+        assert!(!events.contains(&ServiceEvent::NothingHeard), "{events:?}");
+        assert_eq!(
+            events.last(),
+            Some(&ServiceEvent::State(SessionState::Idle))
+        );
+    }
+
+    #[test]
+    fn sentences_follow_each_other_with_their_space() {
+        let mut rig = streaming_rig(
+            Settings::default(),
+            &["Bonjour.", "Comment allez-vous ?"],
+            sentences(2),
+        );
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.service.tick();
+        rig.finish_transcription();
+        rig.key(KeyState::Released);
+        assert_eq!(
+            rig.keys.all(),
+            vec![
+                Action::Type("Bonjour.".into()),
+                Action::Type(" Comment allez-vous ?".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sentence_after_a_pause_continues_the_previous_one() {
+        let mut rig = streaming_rig(Settings::default(), &[], sentences(2));
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.service.tick();
+        let first = rig.service.take_speech().expect("first sentence");
+        let second = rig.service.take_speech().expect("second sentence");
+        assert!(!first.follows);
+        assert!(second.follows);
+    }
+
+    #[test]
+    fn a_command_said_alone_after_a_pause_runs_even_in_text_mode() {
+        // « Il faut… valider… le dossier »: the middle segment is a whole
+        // utterance, so it presses Entrée: a command alone is a command
+        // in every mode (the brief's rule, confirmed on 2026-12-10).
+        let mut rig = streaming_rig(
+            Settings::default(),
+            &["Il faut", "valider", "le dossier."],
+            sentences(3),
+        );
+        rig.key(KeyState::Pressed);
+        for _ in 0..3 {
+            rig.service.tick();
+        }
+        rig.finish_transcription();
+        assert_eq!(
+            rig.keys.all(),
+            vec![
+                Action::Type("Il faut".into()),
+                Action::Key(Key::Enter),
+                Action::Type("le dossier.".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_release_waits_for_the_last_sentence() {
+        let mut rig = streaming_rig(Settings::default(), &["Bonjour."], sentences(1));
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.press_only(KeyState::Released);
+        assert_eq!(rig.service.state(), SessionState::Transcribing);
+
+        // A press while the sentence is transcribed: busy.
+        rig.press_only(KeyState::Pressed);
+        assert!(rig.events().contains(&ServiceEvent::Busy));
+
+        rig.finish_transcription();
+        assert_eq!(rig.keys.all(), vec![Action::Type("Bonjour.".into())]);
+        assert_eq!(rig.service.state(), SessionState::Idle);
+    }
+
+    #[test]
+    fn the_sound_left_at_the_release_is_typed_too() {
+        let recorder = FakeRecorder::streaming(
+            vec![AudioClip::silence(Duration::from_secs(1))],
+            AudioClip::silence(Duration::from_secs(1)),
+        );
+        let mut rig = streaming_rig(Settings::default(), &["Un.", "Deux."], recorder);
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.key(KeyState::Released);
+        assert_eq!(
+            rig.keys.all(),
+            vec![Action::Type("Un.".into()), Action::Type(" Deux.".into())]
+        );
+        assert_eq!(rig.service.state(), SessionState::Idle);
+    }
+
+    #[test]
+    fn a_dictation_with_nothing_said_is_nothing_heard() {
+        let recorder = FakeRecorder::streaming(Vec::new(), AudioClip::default());
+        let mut rig = streaming_rig(Settings::default(), &[], recorder);
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.key(KeyState::Released);
+        assert!(rig.events().contains(&ServiceEvent::NothingHeard));
+        assert_eq!(rig.service.state(), SessionState::Idle);
+    }
+
+    #[test]
+    fn a_failed_sentence_does_not_stop_the_next_ones() {
+        let mut rig = streaming_rig(Settings::default(), &["Bonjour."], sentences(2));
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        rig.service.tick();
+        let _first = rig.service.take_speech();
+        rig.service
+            .transcribed(Err(SttError::Engine("bruit".into())));
+        rig.finish_transcription();
+        assert_eq!(rig.keys.all(), vec![Action::Type("Bonjour.".into())]);
+        assert!(rig
+            .events()
+            .contains(&ServiceEvent::Failed(DictationError::Stt(
+                SttError::Engine("bruit".into())
+            ))));
+        rig.key(KeyState::Released);
+        assert_eq!(rig.service.state(), SessionState::Idle);
+    }
+
+    #[test]
+    fn with_the_preview_nothing_is_typed_before_the_release() {
+        let mut rig = streaming_rig(
+            settings(DictationMode::Text, TriggerMode::Hold, true),
+            &["Bonjour."],
+            FakeRecorder::streaming(
+                vec![AudioClip::silence(Duration::from_secs(1))],
+                AudioClip::silence(Duration::from_secs(1)),
+            ),
+        );
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        assert_eq!(rig.service.take_speech(), None);
+        rig.key(KeyState::Released);
+        assert_eq!(rig.service.state(), SessionState::Previewing);
+        assert_eq!(rig.keys.all(), vec![]);
+    }
+
+    fn with_hotkey(trigger: TriggerMode, modifiers: HotkeyModifiers) -> Settings {
+        Settings {
+            trigger,
+            dictation_hotkey: Hotkey::new(HotkeyKey::Letter('d'), modifiers).expect("valid hotkey"),
+            ..Settings::default()
+        }
+    }
+
+    const CTRL_SHIFT: HotkeyModifiers = HotkeyModifiers {
+        primary: true,
+        alt: false,
+        shift: true,
+    };
+
+    #[test]
+    fn a_held_modifier_waits_for_the_release() {
+        // Typing while Ctrl is held down would fire the app's shortcuts.
+        let mut rig = streaming_rig(
+            with_hotkey(TriggerMode::Hold, CTRL_SHIFT),
+            &["Bonjour."],
+            sentences(1),
+        );
+        rig.key(KeyState::Pressed);
+        rig.service.tick();
+        assert_eq!(rig.service.take_speech(), None);
+    }
+
+    #[test]
+    fn a_toggle_hotkey_with_modifiers_still_types_at_each_pause() {
+        let mut rig = streaming_rig(
+            with_hotkey(TriggerMode::Toggle, CTRL_SHIFT),
+            &["Bonjour."],
+            sentences(1),
+        );
+        rig.key(KeyState::Pressed);
+        rig.key(KeyState::Released);
+        rig.service.tick();
+        rig.finish_transcription();
+        assert_eq!(rig.keys.all(), vec![Action::Type("Bonjour.".into())]);
+        assert_eq!(rig.service.state(), SessionState::Listening);
+    }
+
+    #[test]
+    fn a_tick_while_idle_does_nothing() {
+        let mut rig = streaming_rig(Settings::default(), &[], sentences(1));
+        rig.service.tick();
+        assert_eq!(rig.service.take_speech(), None);
+        assert_eq!(rig.events(), vec![]);
     }
 
     #[test]

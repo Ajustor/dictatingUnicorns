@@ -6,6 +6,7 @@
 
 pub mod action;
 pub mod command;
+pub mod hallucination;
 pub mod history;
 pub mod interpret;
 pub mod mode;

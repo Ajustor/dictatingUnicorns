@@ -16,6 +16,9 @@ pub const MIN_SPEECH: Duration = Duration::from_millis(300);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Speech {
     pub segments: Vec<AudioClip>,
+    /// Continues the speech sent just before in the same dictation (it
+    /// came after a pause): the engine is told what that one said.
+    pub follows: bool,
 }
 
 /// What the microphone caught.
@@ -47,7 +50,10 @@ impl StopDictation<'_> {
         if segments.is_empty() {
             return Ok(Captured::Nothing);
         }
-        Ok(Captured::Speech(Speech { segments }))
+        Ok(Captured::Speech(Speech {
+            segments,
+            follows: false,
+        }))
     }
 }
 
@@ -60,8 +66,12 @@ mod tests {
     struct Segments(Vec<Duration>);
 
     impl VoiceDetector for Segments {
-        fn segments(&mut self, _clip: &AudioClip) -> Vec<AudioClip> {
+        fn feed(&mut self, _sound: &AudioClip) -> Vec<AudioClip> {
             self.0.iter().map(|d| AudioClip::silence(*d)).collect()
+        }
+
+        fn finish(&mut self) -> Vec<AudioClip> {
+            Vec::new()
         }
     }
 
@@ -85,7 +95,8 @@ mod tests {
         assert_eq!(
             captured,
             Ok(Captured::Speech(Speech {
-                segments: vec![AudioClip::silence(Duration::from_secs(1))]
+                segments: vec![AudioClip::silence(Duration::from_secs(1))],
+                follows: false,
             }))
         );
         assert_eq!(cues, vec![Cue::Stop]);

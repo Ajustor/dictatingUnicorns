@@ -55,15 +55,27 @@ impl<T: Clone> Log<T> {
 /// default), or fails to start.
 #[derive(Debug)]
 pub struct FakeRecorder {
+    /// Given by `stop`.
     clip: AudioClip,
+    /// Given one by one by `drain` during each recording.
+    chunks: Vec<AudioClip>,
+    left: std::collections::VecDeque<AudioClip>,
     recording: bool,
     fail_start: Option<AudioError>,
 }
 
 impl FakeRecorder {
     pub fn new(clip: AudioClip) -> Self {
+        Self::streaming(Vec::new(), clip)
+    }
+
+    /// Each recording gives `chunks` to successive drains (then nothing),
+    /// and `rest` when it stops.
+    pub fn streaming(chunks: Vec<AudioClip>, rest: AudioClip) -> Self {
         Self {
-            clip,
+            clip: rest,
+            chunks,
+            left: std::collections::VecDeque::new(),
             recording: false,
             fail_start: None,
         }
@@ -90,7 +102,15 @@ impl AudioRecorder for FakeRecorder {
             return Err(error.clone());
         }
         self.recording = true;
+        self.left = self.chunks.iter().cloned().collect();
         Ok(())
+    }
+
+    fn drain(&mut self) -> Result<AudioClip, AudioError> {
+        if !self.recording {
+            return Err(AudioError::NotRecording);
+        }
+        Ok(self.left.pop_front().unwrap_or_default())
     }
 
     fn stop(&mut self) -> Result<AudioClip, AudioError> {
@@ -115,25 +135,35 @@ impl AudioRecorder for FakeRecorder {
 #[derive(Debug, Default)]
 pub struct ScriptedStt {
     answers: Mutex<VecDeque<Result<String, SttError>>>,
+    /// The `previous` text of each transcription asked.
+    prompts: Mutex<Vec<Option<String>>>,
 }
 
 impl ScriptedStt {
     pub fn new<S: Into<String>>(texts: impl IntoIterator<Item = S>) -> Self {
         Self {
             answers: Mutex::new(texts.into_iter().map(|t| Ok(t.into())).collect()),
+            prompts: Mutex::default(),
         }
+    }
+
+    /// The `previous` text given with each transcription, in order.
+    pub fn prompts(&self) -> Vec<Option<String>> {
+        lock(&self.prompts).clone()
     }
 
     /// An engine whose next transcription fails with `error`.
     pub fn failing(error: SttError) -> Self {
         Self {
             answers: Mutex::new(VecDeque::from([Err(error)])),
+            prompts: Mutex::default(),
         }
     }
 }
 
 impl SpeechToText for ScriptedStt {
     fn transcribe(&self, clip: &AudioClip, options: &SttOptions) -> Result<Transcript, SttError> {
+        lock(&self.prompts).push(options.previous.clone());
         let text = lock(&self.answers)
             .pop_front()
             .unwrap_or(Ok(String::new()))?;
@@ -149,13 +179,18 @@ impl SpeechToText for ScriptedStt {
 #[derive(Debug, Default)]
 pub struct PassThroughVad;
 
+/// Every sound fed is one segment of speech, ended at once.
 impl VoiceDetector for PassThroughVad {
-    fn segments(&mut self, clip: &AudioClip) -> Vec<AudioClip> {
-        if clip.is_empty() {
+    fn feed(&mut self, sound: &AudioClip) -> Vec<AudioClip> {
+        if sound.is_empty() {
             Vec::new()
         } else {
-            vec![clip.clone()]
+            vec![sound.clone()]
         }
+    }
+
+    fn finish(&mut self) -> Vec<AudioClip> {
+        Vec::new()
     }
 }
 

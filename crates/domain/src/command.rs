@@ -107,6 +107,10 @@ impl CommandGrammar {
             ("suivant", C::NextCell),
             ("cellule précédente", C::PreviousCell),
             ("ligne suivante", C::NextRow),
+            // The plural Whisper hears now and then.
+            ("cellules suivantes", C::NextCell),
+            ("cellules précédentes", C::PreviousCell),
+            ("lignes suivantes", C::NextRow),
             ("valider", C::NextRow),
             ("remonter", C::Up),
             ("descendre", C::Down),

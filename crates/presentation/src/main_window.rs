@@ -1,7 +1,7 @@
 //! The main window: the suite's title bar over the dictation's status.
 
 use crate::i18n;
-use crate::status::{headline, Status};
+use crate::status::{headline, mode_label, Status};
 
 /// Height of the title bar, in points.
 const TITLE_BAR_HEIGHT: f32 = 36.0;
@@ -30,6 +30,9 @@ pub fn show(ctx: &egui::Context, icon: Option<&egui::TextureHandle>, status: &St
     egui::CentralPanel::default().show(ctx, |ui| {
         let (glyph, text) = headline(status);
         unicorns_ui::kit::empty_state(ui, glyph, &text);
+        ui.vertical_centered(|ui| {
+            ui.label(egui::RichText::new(mode_label(status.mode)).strong());
+        });
         if let Some(notice) = &status.notice {
             ui.vertical_centered(|ui| {
                 ui.label(egui::RichText::new(notice).weak());

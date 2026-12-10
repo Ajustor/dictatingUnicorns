@@ -1,6 +1,7 @@
 //! What the main window says: where the model is, what the dictation is
 //! doing, and the last thing that went wrong.
 
+use domain::mode::{DictationMode, TriggerMode};
 use domain::session::SessionState;
 use domain::settings::{Hotkey, HotkeyKey};
 
@@ -21,6 +22,8 @@ pub struct Status {
     pub session: SessionState,
     /// The dictation hotkey, as the user reads it (« F9 »).
     pub hotkey: String,
+    pub trigger: TriggerMode,
+    pub mode: DictationMode,
     /// The last thing worth telling: nothing heard, a failure.
     pub notice: Option<String>,
 }
@@ -65,12 +68,28 @@ fn key_label(key: HotkeyKey) -> String {
     }
 }
 
+/// The mode, as shown under the headline.
+pub fn mode_label(mode: DictationMode) -> &'static str {
+    match mode {
+        DictationMode::Text => "Mode texte",
+        DictationMode::Spreadsheet => "Mode tableur",
+    }
+}
+
 /// The icon and the sentence that sum up `status`.
 pub fn headline(status: &Status) -> (&'static str, String) {
     use egui_phosphor::regular as icon;
     // A dictation under way first: recording starts even before the model.
     match status.session {
-        SessionState::Listening => return (icon::WAVEFORM, "À l'écoute…".into()),
+        SessionState::Listening => {
+            let text = match status.trigger {
+                TriggerMode::Hold => "À l'écoute…".to_string(),
+                TriggerMode::Toggle => {
+                    format!("À l'écoute… Appuyez sur {} pour terminer.", status.hotkey)
+                }
+            };
+            return (icon::WAVEFORM, text);
+        }
         SessionState::Transcribing => return (icon::HOURGLASS, "Transcription…".into()),
         SessionState::Previewing => return (icon::CHAT_TEXT, "Relisez l'aperçu.".into()),
         SessionState::Idle => {}
@@ -91,13 +110,19 @@ pub fn headline(status: &Status) -> (&'static str, String) {
             icon::WARNING,
             format!("Le modèle n'a pas pu être préparé : {why}"),
         ),
-        ModelStatus::Ready => (
-            icon::MICROPHONE,
-            format!(
-                "Maintenez {} et parlez : le texte s'écrit là où est le curseur.",
-                status.hotkey
-            ),
-        ),
+        ModelStatus::Ready => {
+            let how = match status.trigger {
+                TriggerMode::Hold => format!("Maintenez {} et parlez", status.hotkey),
+                TriggerMode::Toggle => format!(
+                    "Appuyez sur {} et parlez, puis appuyez de nouveau",
+                    status.hotkey
+                ),
+            };
+            (
+                icon::MICROPHONE,
+                format!("{how} : le texte s'écrit là où est le curseur."),
+            )
+        }
     }
 }
 
@@ -113,6 +138,8 @@ mod tests {
             model,
             session,
             hotkey: "F9".into(),
+            trigger: TriggerMode::Hold,
+            mode: DictationMode::Text,
             notice: None,
         }
     }
@@ -182,6 +209,37 @@ mod tests {
             headline(&status(ModelStatus::Ready, session)),
             (glyph, text.to_string())
         );
+    }
+
+    #[test]
+    fn a_toggle_dictation_tells_to_press_twice() {
+        let mut toggle = status(ModelStatus::Ready, SessionState::Idle);
+        toggle.trigger = TriggerMode::Toggle;
+        let (_, text) = headline(&toggle);
+        assert_eq!(
+            text,
+            "Appuyez sur F9 et parlez, puis appuyez de nouveau : le texte s'écrit là où est le curseur."
+        );
+    }
+
+    #[test]
+    fn a_toggle_listening_tells_how_to_stop() {
+        let mut toggle = status(ModelStatus::Ready, SessionState::Listening);
+        toggle.trigger = TriggerMode::Toggle;
+        assert_eq!(
+            headline(&toggle),
+            (
+                icon::WAVEFORM,
+                "À l'écoute… Appuyez sur F9 pour terminer.".to_string()
+            )
+        );
+    }
+
+    #[rstest]
+    #[case(DictationMode::Text, "Mode texte")]
+    #[case(DictationMode::Spreadsheet, "Mode tableur")]
+    fn modes_have_a_name(#[case] mode: DictationMode, #[case] label: &str) {
+        assert_eq!(mode_label(mode), label);
     }
 
     #[test]

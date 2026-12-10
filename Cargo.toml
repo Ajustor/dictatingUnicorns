@@ -29,6 +29,11 @@ whisper-rs = "0.16"
 cpal = "0.18"
 rubato = "5"
 audioadapter-buffers = "5"
+# Without its default copy-dylibs, whose build script breaks with Cargo's
+# build-dir layout. Static ONNX Runtime, downloaded at build time.
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 enigo = "0.6"
 global-hotkey = "0.11"
 # `platform-verifier`: the system's certificates, as Coding Unicorns, so the

@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::thread;
+use std::time::Duration;
 
 use application::dictation_service::{DictationService, Ports, ServiceEvent};
 use application::errors::SttError;
@@ -20,6 +21,7 @@ use infrastructure::output::enigo_keyboard::EnigoKeyboard;
 use infrastructure::placeholders::{NoCues, NoKeyboard, NoSelection, NoVoice};
 use infrastructure::stt::whisper_stt::WhisperStt;
 use infrastructure::vad::energy::EnergyDetector;
+use infrastructure::vad::silero::SileroVad;
 use presentation::status::ModelStatus;
 
 /// What the window hears from the threads.
@@ -50,12 +52,24 @@ pub fn start(
                 wake();
             };
             let engine = prepare_engine(model_id, &notify);
+            // What the last speech said, for the one continuing it.
+            let mut previous: Option<String> = None;
             for speech in speech_rx {
+                let options = SttOptions {
+                    previous: if speech.follows {
+                        previous.take()
+                    } else {
+                        None
+                    },
+                    ..SttOptions::default()
+                };
                 let heard = match &engine {
-                    Some(engine) => {
-                        TranscribeSpeech { engine }.execute(&speech, &SttOptions::default())
-                    }
+                    Some(engine) => TranscribeSpeech { engine }.execute(&speech, &options),
                     None => Err(SttError::ModelNotLoaded),
+                };
+                previous = match &heard {
+                    Ok(Heard::Speech(transcript)) => Some(transcript.text.clone()),
+                    _ => None,
                 };
                 if heard_tx.send(heard).is_err() {
                     break;
@@ -124,9 +138,16 @@ fn ports() -> Ports {
             })
         }
     };
+    let detector: Box<dyn application::ports::VoiceDetector> = match SileroVad::new() {
+        Ok(silero) => Box::new(silero),
+        Err(e) => {
+            log::error!("Silero indisponible, détection par le volume : {e}");
+            Box::new(EnergyDetector::default())
+        }
+    };
     Ports {
         recorder: Box::new(CpalRecorder::new()),
-        detector: Box::new(EnergyDetector),
+        detector,
         keyboard,
         voice: Box::new(NoVoice),
         selection: Box::new(NoSelection),
@@ -141,7 +162,11 @@ fn announcements() -> Announcements {
     }
 }
 
-/// The worker's loop: hotkeys in, speech out to Whisper, transcripts back.
+/// How often the worker drains the microphone while listening.
+const TICK: Duration = Duration::from_millis(100);
+
+/// The worker's loop: hotkeys in, speech out to Whisper, transcripts back,
+/// and every 100 ms the sentences ended by a pause.
 fn run(
     service: &mut DictationService,
     hotkeys: &Receiver<HotkeyEvent>,
@@ -149,23 +174,33 @@ fn run(
     speech: &Sender<Speech>,
     repaint: &dyn Fn(),
 ) {
+    let ticks = crossbeam_channel::tick(TICK);
     loop {
+        let mut changed = true;
         select! {
             recv(hotkeys) -> event => {
                 let Ok(event) = event else { break };
                 service.hotkey(event);
-                if let Some(captured) = service.take_speech() {
-                    if speech.send(captured).is_err() {
-                        break;
-                    }
-                }
             }
             recv(heard) -> result => {
                 let Ok(result) = result else { break };
                 service.transcribed(result);
             }
+            recv(ticks) -> _ => {
+                service.tick();
+                changed = false;
+            }
         }
-        repaint();
+        while let Some(captured) = service.take_speech() {
+            changed = true;
+            if speech.send(captured).is_err() {
+                log::info!("fin du thread de dictée");
+                return;
+            }
+        }
+        if changed {
+            repaint();
+        }
     }
     log::info!("fin du thread de dictée");
 }

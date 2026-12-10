@@ -7,5 +7,6 @@ pub mod hotkeys;
 pub mod models;
 pub mod output;
 pub mod placeholders;
+pub mod settings;
 pub mod stt;
 pub mod vad;

@@ -14,7 +14,10 @@ use crate::errors::{
 
 pub trait AudioRecorder: Send {
     fn start(&mut self) -> Result<(), AudioError>;
-    /// Stops and returns the sound, mono 16 kHz f32.
+    /// The sound recorded since the start or the last drain, mono 16 kHz
+    /// f32, while the recording goes on.
+    fn drain(&mut self) -> Result<AudioClip, AudioError>;
+    /// Stops and returns the sound not drained yet.
     fn stop(&mut self) -> Result<AudioClip, AudioError>;
     /// The current level, 0 to 1, for the meter.
     fn level(&self) -> f32;
@@ -25,12 +28,17 @@ pub trait AudioRecorder: Send {
 pub struct SttOptions {
     /// ISO 639-1 code, forced to `fr` in v1.
     pub language: String,
+    /// What was said just before, when this speech continues it (a pause
+    /// in the middle of a sentence): the engine then carries on instead
+    /// of starting a new sentence.
+    pub previous: Option<String>,
 }
 
 impl Default for SttOptions {
     fn default() -> Self {
         Self {
             language: "fr".into(),
+            previous: None,
         }
     }
 }
@@ -40,8 +48,19 @@ pub trait SpeechToText: Send + Sync {
 }
 
 pub trait VoiceDetector: Send {
-    /// Splits a clip into segments of speech, without the silences.
-    fn segments(&mut self, clip: &AudioClip) -> Vec<AudioClip>;
+    /// More sound of the recording under way; the segments of speech it
+    /// ended (a pause), without the silences.
+    fn feed(&mut self, sound: &AudioClip) -> Vec<AudioClip>;
+    /// The end of the recording: the segment under way, if any. The next
+    /// feed starts a new recording.
+    fn finish(&mut self) -> Vec<AudioClip>;
+
+    /// A whole clip at once.
+    fn segments(&mut self, clip: &AudioClip) -> Vec<AudioClip> {
+        let mut segments = self.feed(clip);
+        segments.extend(self.finish());
+        segments
+    }
 }
 
 pub trait KeyboardOutput: Send {

@@ -48,6 +48,9 @@ impl SpeechToText for WhisperStt {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
+        if let Some(previous) = &options.previous {
+            params.set_initial_prompt(previous);
+        }
         state
             .full(params, &clip.samples)
             .map_err(|e| SttError::Engine(e.to_string()))?;
