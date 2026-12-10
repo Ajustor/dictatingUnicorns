@@ -22,7 +22,13 @@ Première préversion : la dictée fonctionne de bout en bout, sous Windows.
   « annule ».
 - Détection de la parole Silero : les silences et les bruits ne sont pas
   transcrits, ni les phrases que Whisper invente sur un silence.
-- Réglages dans `settings.toml` : touche maintenue ou bascule, touches,
-  modèle, séparateur décimal.
+- **F10** lit à voix haute le texte sélectionné, avec une voix française
+  si le système en a une ; le presse-papiers est rendu tel quel.
+- Fenêtre **Réglages** : choix du micro, touche maintenue ou bascule, mode
+  au démarrage, modèle, taille du texte. Les touches et le séparateur
+  décimal se règlent dans `settings.toml`.
+- Indicateur d'écoute : une pastille en bas de l'écran montre que l'app
+  écoute, avec le niveau du micro, sans prendre le focus.
+- Installateur Windows (`.msi`), avec le runtime Visual C++ inclus.
 - Le modèle de transcription se télécharge au premier lancement et son
   empreinte SHA-256 est vérifiée.
