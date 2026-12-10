@@ -2,6 +2,7 @@
 //! edits the form's draft and returns what the user asked for; the app saves.
 
 use domain::mode::{DictationMode, TriggerMode};
+use domain::update::UpdatePolicy;
 
 use crate::intent::UiIntent;
 use crate::settings_form::{SettingsForm, MODELS, TEXT_SCALES};
@@ -136,6 +137,34 @@ fn cards(ui: &mut egui::Ui, form: &mut SettingsForm, keys: &str) {
             }
         }
     });
+
+    let version = format!("Version actuelle : {}", env!("CARGO_PKG_VERSION"));
+    kit::card(
+        ui,
+        icon::ARROW_CIRCLE_UP,
+        "Mises à jour",
+        Some(&version),
+        |ui| {
+            let options = [("", "Automatiques"), ("", "Me prévenir"), ("", "Jamais")];
+            let chosen = match draft.update_policy {
+                UpdatePolicy::Automatic => 0,
+                UpdatePolicy::NotifyOnly => 1,
+                UpdatePolicy::Off => 2,
+            };
+            match kit::segmented(ui, &options, chosen) {
+                Some(0) => draft.update_policy = UpdatePolicy::Automatic,
+                Some(1) => draft.update_policy = UpdatePolicy::NotifyOnly,
+                Some(_) => draft.update_policy = UpdatePolicy::Off,
+                None => {}
+            }
+            ui.label(
+                egui::RichText::new(
+                    "Vérifiées au lancement puis chaque jour, installées hors dictée.",
+                )
+                .weak(),
+            );
+        },
+    );
 }
 
 /// Save and close, and what the last save said.

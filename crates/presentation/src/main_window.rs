@@ -57,6 +57,18 @@ pub fn show(
                 ui.label(egui::RichText::new(notice).weak());
             });
         }
+        if let Some(update) = &status.update {
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} {}",
+                        egui_phosphor::regular::ARROW_CIRCLE_UP,
+                        update.text()
+                    ))
+                    .weak(),
+                );
+            });
+        }
     });
 
     // Last, so the edges are sensed over everything else.

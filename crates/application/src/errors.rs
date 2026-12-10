@@ -86,3 +86,14 @@ pub enum UpdateSettingsError {
     #[error(transparent)]
     Settings(#[from] SettingsError),
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum UpdateError {
+    #[error("le site des mises à jour est injoignable : {0}")]
+    Network(String),
+    /// Signature or checksum wrong: nothing from it is used.
+    #[error("mise à jour refusée : {0}")]
+    Refused(String),
+    #[error("la mise à jour n'a pas pu s'installer : {0}")]
+    Install(String),
+}

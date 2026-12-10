@@ -74,6 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_URL: ${{ steps.pages.outputs.base_url }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: bash scripts/build-site.sh "${{ steps.release.outputs.tag }}" "$BASE_URL" artifacts
       # One artifact name per attempt: a re-run would otherwise find the
       # previous attempt's "github-pages" too, and deploy-pages refuses two.

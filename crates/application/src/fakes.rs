@@ -13,11 +13,12 @@ use domain::transcript::Transcript;
 use crate::audio::AudioClip;
 use crate::errors::{
     AudioError, HotkeyError, ModelError, OutputError, SettingsError, SttError, TtsError,
+    UpdateError,
 };
 use crate::ports::{
-    AudioRecorder, Cue, HotkeyAction, HotkeyBinding, HotkeyEvent, HotkeySource, KeyState,
-    KeyboardOutput, ModelStore, SelectionReader, SettingsRepository, SoundCue, SpeechSynthesizer,
-    SpeechToText, SttOptions, VoiceDetector,
+    Applied, AudioRecorder, Cue, HotkeyAction, HotkeyBinding, HotkeyEvent, HotkeySource, KeyState,
+    KeyboardOutput, ModelStore, Release, SelectionReader, SettingsRepository, SoundCue,
+    SpeechSynthesizer, SpeechToText, SttOptions, Updates, VoiceDetector,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -399,5 +400,55 @@ impl SilentCues {
 impl SoundCue for SilentCues {
     fn play(&mut self, cue: Cue) {
         self.log.push(cue);
+    }
+}
+
+/// What a [`FakeUpdates`] was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateCall {
+    Latest,
+    Download(Release),
+    Install,
+}
+
+/// A release site with one release (or none); downloads may be refused.
+#[derive(Debug)]
+pub struct FakeUpdates {
+    release: Option<Release>,
+    pub refuse_download: Option<UpdateError>,
+    calls: Log<UpdateCall>,
+}
+
+impl FakeUpdates {
+    pub fn new(release: Option<Release>) -> (Self, Log<UpdateCall>) {
+        let calls = Log::default();
+        (
+            Self {
+                release,
+                refuse_download: None,
+                calls: calls.clone(),
+            },
+            calls,
+        )
+    }
+}
+
+impl Updates for FakeUpdates {
+    fn latest(&mut self) -> Result<Option<Release>, UpdateError> {
+        self.calls.push(UpdateCall::Latest);
+        Ok(self.release.clone())
+    }
+
+    fn download(&mut self, release: &Release) -> Result<(), UpdateError> {
+        self.calls.push(UpdateCall::Download(release.clone()));
+        match &self.refuse_download {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn install(&mut self) -> Result<Applied, UpdateError> {
+        self.calls.push(UpdateCall::Install);
+        Ok(Applied::NextLaunch)
     }
 }

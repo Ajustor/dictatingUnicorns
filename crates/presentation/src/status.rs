@@ -1,6 +1,7 @@
 //! What the main window says: where the model is, what the dictation is
 //! doing, and the last thing that went wrong.
 
+use crate::update_news::UpdateNews;
 use domain::mode::{DictationMode, TriggerMode};
 use domain::session::SessionState;
 use domain::settings::{Hotkey, HotkeyKey};
@@ -28,6 +29,8 @@ pub struct Status {
     pub switch_hotkey: Option<String>,
     /// The last thing worth telling: nothing heard, a failure.
     pub notice: Option<String>,
+    /// A new version, installed or out.
+    pub update: Option<UpdateNews>,
 }
 
 /// A hotkey as written on the keyboard: « Ctrl+Maj+D », « F9 ».
@@ -161,6 +164,7 @@ mod tests {
             mode: DictationMode::Text,
             switch_hotkey: Some("F8".into()),
             notice: None,
+            update: None,
         }
     }
 

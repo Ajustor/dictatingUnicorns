@@ -1,5 +1,6 @@
 //! The settings, validated by the domain.
 
+use crate::update::UpdatePolicy;
 use thiserror::Error;
 
 use crate::command::CellLineBreak;
@@ -155,6 +156,7 @@ pub struct Settings {
     pub sound_feedback: bool,
     /// In percent, see [`TEXT_SCALES`].
     pub text_scale: u16,
+    pub update_policy: UpdatePolicy,
 }
 
 impl Default for Settings {
@@ -172,6 +174,7 @@ impl Default for Settings {
             model: ModelId::Small,
             sound_feedback: true,
             text_scale: 100,
+            update_policy: UpdatePolicy::Automatic,
         }
     }
 }

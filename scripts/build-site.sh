@@ -9,7 +9,8 @@
 # publishes the install scripts. Release notes come from CHANGELOG.md, falling
 # back to the GitHub release text (needs GH_TOKEN and GITHUB_REPOSITORY).
 #
-# latest.json is not signed yet: the in-app updater comes with milestone 7.
+# latest.json is signed for the in-app updater (UPDATE_SIGNING_KEY, see
+# scripts/sign-manifest.py): an unsigned manifest is refused by the app.
 set -euo pipefail
 
 TAG="$1"
@@ -40,6 +41,7 @@ jq -n --arg version "${TAG#v}" --arg notes "$notes" --arg page "$BASE_URL/" \
   --argjson assets "$assets" \
   '{version: $version, notes: $notes, page_url: $page, assets: $assets}' \
   > site/latest.json
+python3 scripts/sign-manifest.py site/latest.json crates/infrastructure/update-signing-key.pub
 
 cp assets/icon.png site/icon.png
 cp scripts/install.sh scripts/install.ps1 site/

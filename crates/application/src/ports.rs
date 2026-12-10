@@ -8,8 +8,11 @@ use domain::settings::{Hotkey, ModelId, Settings};
 use domain::transcript::Transcript;
 
 use crate::audio::AudioClip;
+use domain::update::Version;
+
 use crate::errors::{
     AudioError, HotkeyError, ModelError, OutputError, SettingsError, SttError, TtsError,
+    UpdateError,
 };
 
 pub trait AudioRecorder: Send {
@@ -150,4 +153,32 @@ pub enum Cue {
 
 pub trait SoundCue: Send {
     fn play(&mut self, cue: Cue);
+}
+
+/// A release newer than the running app, read from a manifest whose
+/// signature checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub version: Version,
+    /// Its CHANGELOG section.
+    pub notes: String,
+}
+
+/// When an installed update takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// The executable was replaced: at the next launch.
+    NextLaunch,
+    /// The installer runs when the app quits (Windows .msi).
+    OnQuit,
+}
+
+/// The release site: what is out, its download (checked) and its install.
+pub trait Updates: Send {
+    /// The newer release for this platform, if any.
+    fn latest(&mut self) -> Result<Option<Release>, UpdateError>;
+    /// Downloads `release` and checks its SHA-256; kept for [`Self::install`].
+    fn download(&mut self, release: &Release) -> Result<(), UpdateError>;
+    /// Installs what was downloaded.
+    fn install(&mut self) -> Result<Applied, UpdateError>;
 }

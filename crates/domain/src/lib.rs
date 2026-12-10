@@ -15,3 +15,4 @@ pub mod session;
 pub mod settings;
 mod text;
 pub mod transcript;
+pub mod update;

@@ -42,6 +42,15 @@ jobs:
             exit 1
           fi
 
+      # On a dry run too: a missing or wrong secret must fail before a
+      # release publishes a manifest every installed copy refuses.
+      - name: Check the update signing key
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          echo '{"version":"0.0.0","notes":"","page_url":"https://example.test/","assets":[]}' > probe.json
+          python3 scripts/sign-manifest.py probe.json crates/infrastructure/update-signing-key.pub
+
   build:
     name: Build ${{ matrix.artifact }}
     needs: verify-version
@@ -186,6 +195,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_URL: ${{ steps.pages.outputs.base_url }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: bash scripts/build-site.sh "$GITHUB_REF_NAME" "$BASE_URL" artifacts
       # One artifact name per attempt: a re-run would otherwise find the
       # previous attempt's "github-pages" too, and deploy-pages refuses two.

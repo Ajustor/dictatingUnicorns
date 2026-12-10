@@ -3,6 +3,7 @@
 //! and picks the concrete adapters. No business logic here.
 
 mod dictation;
+mod updates;
 
 use application::dictation_service::{Request, ServiceEvent};
 use application::ports::{
@@ -33,6 +34,8 @@ struct DictatingUnicorns {
     settings: Settings,
     /// The settings window, while open.
     settings_form: Option<SettingsForm>,
+    updates: updates::UpdateControl,
+    update_news: crossbeam_channel::Receiver<presentation::update_news::UpdateNews>,
 }
 
 impl DictatingUnicorns {
@@ -50,6 +53,7 @@ impl DictatingUnicorns {
             // Shown once registered: another app may hold it.
             switch_hotkey: None,
             notice,
+            update: None,
         };
         // On the window's thread: global hotkeys need its event loop.
         let hotkeys = register_hotkeys(&settings)
@@ -74,6 +78,9 @@ impl DictatingUnicorns {
             .map_err(|e| status.notice = Some(format!("la dictée n'a pas démarré : {e}")))
             .ok()
         });
+        let repaint = cc.egui_ctx.clone();
+        let (updates, update_news) =
+            updates::start(settings.update_policy, move || repaint.request_repaint());
         Self {
             icon: icon_texture(&cc.egui_ctx),
             hotkeys,
@@ -81,6 +88,8 @@ impl DictatingUnicorns {
             status,
             settings,
             settings_form: None,
+            updates,
+            update_news,
         }
     }
 
@@ -127,6 +136,7 @@ impl DictatingUnicorns {
                     Err(_) => None,
                 };
                 ctx.set_zoom_factor(zoom(&settings));
+                self.updates.set_policy(settings.update_policy);
                 self.ask(Request::ApplySettings(settings.clone()));
                 self.settings = settings.clone();
                 if let Some(form) = &mut self.settings_form {
@@ -165,6 +175,13 @@ impl DictatingUnicorns {
 
     /// Takes in what the threads said since the last frame.
     fn listen(&mut self) {
+        for news in self.update_news.try_iter() {
+            self.status.update = Some(news);
+        }
+        self.updates.idle.store(
+            domain::update::may_install(self.status.session),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let Some(channels) = &self.channels else {
             return;
         };
@@ -262,6 +279,11 @@ fn register_hotkeys(
 }
 
 impl eframe::App for DictatingUnicorns {
+    /// A staged .msi installs once the app is gone.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.updates.pending.run_on_quit();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
         let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);

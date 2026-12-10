@@ -9,3 +9,4 @@ pub mod main_window;
 pub mod settings_form;
 pub mod settings_window;
 pub mod status;
+pub mod update_news;

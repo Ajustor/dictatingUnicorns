@@ -1,0 +1,13 @@
+{
+  "version": "0.1.1",
+  "notes": "Essai é",
+  "page_url": "https://p/",
+  "assets": [
+    {
+      "name": "a",
+      "url": "https://u/a",
+      "sha256": "00"
+    }
+  ],
+  "signature": "7cc0612310f14cb8be49333657715b22cf3c0eb1a232264623b8ee8d58ef49637c94af31fb2fff8b1885d13d32caed4fc01e9788d57122509ab58cd7ebd01f02"
+}

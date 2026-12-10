@@ -3,6 +3,16 @@
 Les versions suivent [Semantic Versioning](https://semver.org/lang/fr/) ; ce
 fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [Unreleased]
+
+### Ajouté
+
+- Mise à jour automatique : l'app vérifie au lancement puis chaque jour,
+  télécharge la nouvelle version, vérifie sa signature et son empreinte,
+  et l'installe hors dictée (l'installateur `.msi` passe à la fermeture).
+  Carte « Mises à jour » dans les réglages : automatiques, me prévenir, ou
+  jamais (poste géré par un service informatique).
+
 ## [0.1.0] - 2026-12-10
 
 Première préversion : la dictée fonctionne de bout en bout, sous Windows.

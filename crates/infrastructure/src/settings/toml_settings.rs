@@ -10,6 +10,7 @@ use application::ports::SettingsRepository;
 use domain::command::CellLineBreak;
 use domain::mode::{DictationMode, TriggerMode};
 use domain::settings::{Hotkey, HotkeyKey, HotkeyModifiers, ModelId, Settings};
+use domain::update::UpdatePolicy;
 use serde::{Deserialize, Serialize};
 
 /// A hotkey as written in the file: `{ key = "F9", primary = true }`.
@@ -86,6 +87,8 @@ struct SettingsFile {
     model: String,
     sound_feedback: bool,
     text_scale: u16,
+    /// "automatic", "notify" or "off".
+    updates: String,
 }
 
 impl Default for SettingsFile {
@@ -134,6 +137,12 @@ impl From<&Settings> for SettingsFile {
             .into(),
             sound_feedback: settings.sound_feedback,
             text_scale: settings.text_scale,
+            updates: match settings.update_policy {
+                UpdatePolicy::Automatic => "automatic",
+                UpdatePolicy::NotifyOnly => "notify",
+                UpdatePolicy::Off => "off",
+            }
+            .into(),
         }
     }
 }
@@ -189,6 +198,12 @@ impl SettingsFile {
             },
             sound_feedback: self.sound_feedback,
             text_scale: self.text_scale,
+            update_policy: match self.updates.as_str() {
+                "automatic" => UpdatePolicy::Automatic,
+                "notify" => UpdatePolicy::NotifyOnly,
+                "off" => UpdatePolicy::Off,
+                other => return Err(wrong("updates", other)),
+            },
         };
         settings
             .validate()
@@ -352,9 +367,27 @@ mod tests {
             model: ModelId::LargeV3TurboQ5,
             sound_feedback: false,
             text_scale: 150,
+            update_policy: UpdatePolicy::NotifyOnly,
         };
         store(&dir).save(&settings).expect("saved");
         assert_eq!(store(&dir).load(), Ok(settings));
+    }
+
+    #[test]
+    fn updates_can_be_turned_off() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let settings = Settings {
+            update_policy: UpdatePolicy::Off,
+            ..Settings::default()
+        };
+        store(&dir).save(&settings).expect("saved");
+        assert_eq!(store(&dir).load(), Ok(settings));
+    }
+
+    #[test]
+    fn an_older_file_updates_by_itself() {
+        let settings = load_text("trigger = \"hold\"\n").expect("loads");
+        assert_eq!(settings.update_policy, UpdatePolicy::Automatic);
     }
 
     #[test]
@@ -416,6 +449,7 @@ mod tests {
     #[case("model = \"huge\"")]
     #[case("decimal_separator = \";\"")]
     #[case("text_scale = 500")]
+    #[case("updates = \"sometimes\"")]
     #[case("[dictation_hotkey]\nkey = \"Banana\"")]
     #[case("[dictation_hotkey]\nkey = \"A\"")]
     #[case("not toml at all = = =")]
