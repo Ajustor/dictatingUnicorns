@@ -23,7 +23,8 @@ ICONS = {
 
 # (substring of the asset name, os, card title, detail) — first match wins.
 KINDS = [
-    ("windows", "windows", "Windows", "Exécutable .exe, sans installation — Windows 10 et 11"),
+    (".msi", "windows", "Windows", "Installateur .msi — recommandé, Windows 10 et 11"),
+    ("windows", "windows", "Windows", "Exécutable .exe, sans installation"),
     ("linux-x64", "linux", "Linux", "Binaire x86_64, session X11 — non testé"),
     ("macos-arm64", "macos", "macOS", "Binaire, Apple Silicon (M1 et suivants) — non testé"),
 ]
@@ -65,7 +66,8 @@ ORDER = {"windows": 0, "linux": 1, "macos": 2, "autre": 3}
 
 def sort_key(asset):
     os_ = classify(asset["name"])[0]
-    return (ORDER[os_], asset["name"])
+    # The installer first: the card highlighted for the visitor's system.
+    return (ORDER[os_], not asset["name"].endswith(".msi"), asset["name"])
 
 
 def inline(text):

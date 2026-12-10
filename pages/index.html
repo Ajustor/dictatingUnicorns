@@ -752,19 +752,19 @@
     <section class="bloc" id="telecharger" aria-labelledby="telecharger-titre">
       <h2 id="telecharger-titre">Télécharger la v{{version}}</h2>
       <p class="intro">
-        Choisissez le fichier de votre système. Les installateurs et la mise à jour
-        automatique arrivent dans une prochaine version ; en attendant, relancez le script
-        d'installation pour passer à la dernière.
+        Choisissez le fichier de votre système. La mise à jour automatique arrive dans une
+        prochaine version ; en attendant, réinstallez la dernière pour mettre à jour.
       </p>
       <ul class="telechargements">
 {{downloads}}
       </ul>
       <p class="astuce">
-        <strong>Windows :</strong> le <code>.exe</code> se lance sans installation, mais il a
-        besoin du runtime
-        <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++</a>
-        (déjà présent sur la plupart des PC). Il n'est pas signé : à la première ouverture,
-        SmartScreen demande de cliquer sur <em>Informations complémentaires › Exécuter quand même</em>.
+        <strong>Windows :</strong> l'installateur <code>.msi</code> installe dictatingUnicorns
+        pour tous les utilisateurs, avec un raccourci dans le menu Démarrer. Le
+        <code>.exe</code> se lance sans installation, mais il a besoin du runtime
+        <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft Visual C++</a>.
+        Ni l'un ni l'autre n'est signé : SmartScreen demande de cliquer sur
+        <em>Informations complémentaires › Exécuter quand même</em>.
         <strong>Linux / macOS :</strong> rendez le fichier exécutable
         (<code>chmod +x</code>) puis lancez-le.
       </p>
