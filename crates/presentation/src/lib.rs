@@ -6,4 +6,6 @@ pub mod i18n;
 pub mod indicator;
 pub mod intent;
 pub mod main_window;
+pub mod settings_form;
+pub mod settings_window;
 pub mod status;

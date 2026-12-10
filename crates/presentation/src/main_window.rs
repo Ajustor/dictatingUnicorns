@@ -40,9 +40,17 @@ pub fn show(
         ui.vertical_centered(|ui| {
             ui.label(egui::RichText::new(mode_line(status)).strong());
             let (text, other) = switch_button(status.mode);
-            if ui.button(text).clicked() {
-                intent = Some(UiIntent::SwitchMode(other));
-            }
+            ui.horizontal(|ui| {
+                if ui.button(text).clicked() {
+                    intent = Some(UiIntent::SwitchMode(other));
+                }
+                if ui
+                    .button(format!("{} Réglages", egui_phosphor::regular::GEAR))
+                    .clicked()
+                {
+                    intent = Some(UiIntent::OpenSettings);
+                }
+            });
         });
         if let Some(notice) = &status.notice {
             ui.vertical_centered(|ui| {

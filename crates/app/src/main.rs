@@ -5,13 +5,18 @@
 mod dictation;
 
 use application::dictation_service::{Request, ServiceEvent};
-use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource, SettingsRepository};
+use application::ports::{
+    HotkeyAction, HotkeyBinding, HotkeySource, MicrophoneList, SettingsRepository,
+};
+use application::use_cases::update_settings::UpdateSettings;
 use domain::session::SessionState;
 use domain::settings::{Hotkey, Settings};
+use infrastructure::audio::cpal_recorder::CpalMicrophones;
 use infrastructure::hotkeys::global_hotkeys::GlobalHotkeys;
 use infrastructure::settings::toml_settings::TomlSettings;
 use presentation::i18n;
 use presentation::intent::UiIntent;
+use presentation::settings_form::SettingsForm;
 use presentation::status::{hotkey_label, ModelStatus, Status};
 
 /// The suite's unicorn, holding a microphone.
@@ -21,9 +26,13 @@ struct DictatingUnicorns {
     /// The icon at the title bar's left; `None` if it could not be decoded.
     icon: Option<egui::TextureHandle>,
     /// Kept alive: dropping it would release the hotkeys.
-    _hotkeys: Option<GlobalHotkeys>,
+    hotkeys: Option<GlobalHotkeys>,
     channels: Option<dictation::Channels>,
     status: Status,
+    /// The settings in use, as saved.
+    settings: Settings,
+    /// The settings window, while open.
+    settings_form: Option<SettingsForm>,
 }
 
 impl DictatingUnicorns {
@@ -31,6 +40,7 @@ impl DictatingUnicorns {
         let palettes = unicorns_ui::Palettes::family();
         unicorns_ui::install(&cc.egui_ctx, &palettes, egui::ThemePreference::System);
         let (settings, notice) = load_settings();
+        cc.egui_ctx.set_zoom_factor(zoom(&settings));
         let mut status = Status {
             model: ModelStatus::Loading,
             session: SessionState::Idle,
@@ -58,16 +68,90 @@ impl DictatingUnicorns {
             .ok();
         let channels = hotkeys.as_ref().and_then(|hotkeys| {
             let ctx = cc.egui_ctx.clone();
-            dictation::start(settings, hotkeys.events(), move || ctx.request_repaint())
-                .map_err(|e| status.notice = Some(format!("la dictée n'a pas démarré : {e}")))
-                .ok()
+            dictation::start(settings.clone(), hotkeys.events(), move || {
+                ctx.request_repaint();
+            })
+            .map_err(|e| status.notice = Some(format!("la dictée n'a pas démarré : {e}")))
+            .ok()
         });
         Self {
             icon: icon_texture(&cc.egui_ctx),
-            _hotkeys: hotkeys,
+            hotkeys,
             channels,
             status,
+            settings,
+            settings_form: None,
         }
+    }
+
+    /// Carries out what a window asked.
+    fn handle(&mut self, ctx: &egui::Context, intent: UiIntent) {
+        match intent {
+            UiIntent::SwitchMode(mode) => self.ask(Request::SwitchMode(mode)),
+            UiIntent::OpenSettings => {
+                let plugged = CpalMicrophones.names().unwrap_or_else(|e| {
+                    log::warn!("micros : {e}");
+                    Vec::new()
+                });
+                self.settings_form = Some(SettingsForm::new(self.settings.clone(), &plugged));
+            }
+            UiIntent::CloseSettings => self.settings_form = None,
+            UiIntent::SaveSettings(settings) => self.save(ctx, settings),
+        }
+    }
+
+    fn ask(&self, request: Request) {
+        if let Some(channels) = &self.channels {
+            let _ = channels.requests.send(request);
+        }
+    }
+
+    /// Saves `settings` (hotkeys first), then applies them everywhere.
+    fn save(&mut self, ctx: &egui::Context, settings: Settings) {
+        let outcome = match (TomlSettings::in_config_dir(), self.hotkeys.as_mut()) {
+            (Some(store), Some(hotkeys)) => UpdateSettings {
+                repository: &store,
+                hotkeys,
+            }
+            .execute(&settings)
+            .map_err(|e| e.to_string()),
+            _ => Err("réglages indisponibles : dossier de configuration introuvable".into()),
+        };
+        let message = match outcome {
+            Ok(saved) => {
+                let macos = cfg!(target_os = "macos");
+                self.status.hotkey = hotkey_label(&settings.dictation_hotkey, macos);
+                self.status.trigger = settings.trigger;
+                self.status.switch_hotkey = match saved.mode_key {
+                    Ok(()) => settings.switch_mode_hotkey.map(|k| hotkey_label(&k, macos)),
+                    Err(_) => None,
+                };
+                ctx.set_zoom_factor(zoom(&settings));
+                self.ask(Request::ApplySettings(settings.clone()));
+                self.settings = settings.clone();
+                if let Some(form) = &mut self.settings_form {
+                    form.saved_as(settings);
+                }
+                "Enregistré.".to_string()
+            }
+            Err(e) => format!("Pas enregistré : {e}"),
+        };
+        if let Some(form) = &mut self.settings_form {
+            form.message = Some(message);
+        }
+    }
+
+    /// The hotkeys, as the settings window sums them up.
+    fn keys(&self) -> String {
+        let mode = self
+            .status
+            .switch_hotkey
+            .as_deref()
+            .map_or_else(String::new, |key| format!(" · changer de mode : {key}"));
+        format!(
+            "Dicter : {}{mode} (touches modifiables dans settings.toml)",
+            self.status.hotkey
+        )
     }
 
     /// Takes in what the threads said since the last frame.
@@ -168,13 +252,20 @@ impl eframe::App for DictatingUnicorns {
             .as_ref()
             .map_or(0.0, |channels| channels.meter.level());
         presentation::indicator::show(ctx, self.status.session, level);
-        if let (Some(intent), Some(channels)) = (intent, &self.channels) {
-            let request = match intent {
-                UiIntent::SwitchMode(mode) => Request::SwitchMode(mode),
-            };
-            let _ = channels.requests.send(request);
+        let keys = self.keys();
+        let from_settings = self
+            .settings_form
+            .as_mut()
+            .and_then(|form| presentation::settings_window::show(ctx, form, &keys));
+        for intent in [intent, from_settings].into_iter().flatten() {
+            self.handle(ctx, intent);
         }
     }
+}
+
+/// The windows' zoom for the text size setting.
+fn zoom(settings: &Settings) -> f32 {
+    f32::from(settings.text_scale) / 100.0
 }
 
 /// The icon's pixels, for the window and the taskbar.

@@ -2,8 +2,15 @@
 
 use domain::settings::Settings;
 
-use crate::errors::UpdateSettingsError;
+use crate::errors::{HotkeyError, UpdateSettingsError};
 use crate::ports::{HotkeyAction, HotkeyBinding, HotkeySource, SettingsRepository};
+
+/// Settings saved; the mode key may still be refused (taken by another
+/// app), which never blocks saving: the mode is also switched by voice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub mode_key: Result<(), HotkeyError>,
+}
 
 pub struct UpdateSettings<'a> {
     pub repository: &'a dyn SettingsRepository,
@@ -11,7 +18,7 @@ pub struct UpdateSettings<'a> {
 }
 
 impl UpdateSettings<'_> {
-    pub fn execute(&mut self, settings: &Settings) -> Result<(), UpdateSettingsError> {
+    pub fn execute(&mut self, settings: &Settings) -> Result<Saved, UpdateSettingsError> {
         settings.validate()?;
         self.hotkeys.register(&HotkeyBinding {
             action: HotkeyAction::Dictate,
@@ -24,15 +31,18 @@ impl UpdateSettings<'_> {
             })?,
             None => self.hotkeys.unregister(HotkeyAction::ReadSelection),
         }
-        match settings.switch_mode_hotkey {
+        let mode_key = match settings.switch_mode_hotkey {
             Some(hotkey) => self.hotkeys.register(&HotkeyBinding {
                 action: HotkeyAction::SwitchMode,
                 hotkey,
-            })?,
-            None => self.hotkeys.unregister(HotkeyAction::SwitchMode),
-        }
+            }),
+            None => {
+                self.hotkeys.unregister(HotkeyAction::SwitchMode);
+                Ok(())
+            }
+        };
         self.repository.save(settings)?;
-        Ok(())
+        Ok(Saved { mode_key })
     }
 }
 
@@ -62,7 +72,7 @@ mod tests {
             hotkeys: &mut hotkeys,
         }
         .execute(&settings);
-        assert_eq!(result, Ok(()));
+        assert_eq!(result, Ok(Saved { mode_key: Ok(()) }));
         assert_eq!(
             registered.all(),
             vec![
@@ -88,12 +98,31 @@ mod tests {
             hotkeys: &mut hotkeys,
         }
         .execute(&Settings::default());
-        assert_eq!(result, Ok(()));
+        assert_eq!(result, Ok(Saved { mode_key: Ok(()) }));
         assert!(registered.all().contains(&HotkeyBinding {
             action: HotkeyAction::SwitchMode,
             hotkey: Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE)
                 .expect("valid hotkey"),
         }));
+    }
+
+    #[test]
+    fn a_mode_key_taken_by_another_app_does_not_block_saving() {
+        let repository = InMemorySettings::default();
+        let (mut hotkeys, _) =
+            ManualHotkeys::refusing(HotkeyAction::SwitchMode, HotkeyError::AlreadyTaken);
+        let result = UpdateSettings {
+            repository: &repository,
+            hotkeys: &mut hotkeys,
+        }
+        .execute(&Settings::default());
+        assert_eq!(
+            result,
+            Ok(Saved {
+                mode_key: Err(HotkeyError::AlreadyTaken)
+            })
+        );
+        assert_eq!(repository.saved(), Some(Settings::default()));
     }
 
     #[test]

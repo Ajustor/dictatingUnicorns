@@ -280,6 +280,8 @@ pub struct ManualHotkeys {
     receiver: crossbeam_channel::Receiver<HotkeyEvent>,
     registered: Log<HotkeyBinding>,
     fail: Option<HotkeyError>,
+    /// Refused for this action only.
+    refuse: Option<(HotkeyAction, HotkeyError)>,
 }
 
 impl ManualHotkeys {
@@ -290,6 +292,7 @@ impl ManualHotkeys {
             receiver,
             registered: Log::default(),
             fail: None,
+            refuse: None,
         };
         let log = hotkeys.registered.clone();
         (hotkeys, log)
@@ -302,6 +305,13 @@ impl ManualHotkeys {
         hotkeys
     }
 
+    /// Hotkeys that refuse `action`'s key only, with `error`.
+    pub fn refusing(action: HotkeyAction, error: HotkeyError) -> (Self, Log<HotkeyBinding>) {
+        let (mut hotkeys, log) = Self::new();
+        hotkeys.refuse = Some((action, error));
+        (hotkeys, log)
+    }
+
     /// Simulates the user pressing or releasing a hotkey.
     pub fn send(&self, action: HotkeyAction, state: KeyState) {
         let _ = self.sender.send(HotkeyEvent { action, state });
@@ -312,6 +322,11 @@ impl HotkeySource for ManualHotkeys {
     fn register(&mut self, binding: &HotkeyBinding) -> Result<(), HotkeyError> {
         if let Some(error) = &self.fail {
             return Err(error.clone());
+        }
+        if let Some((action, error)) = &self.refuse {
+            if *action == binding.action {
+                return Err(error.clone());
+            }
         }
         self.registered.push(*binding);
         Ok(())

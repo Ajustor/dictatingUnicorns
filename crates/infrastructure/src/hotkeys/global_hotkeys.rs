@@ -183,11 +183,12 @@ impl HotkeySource for GlobalHotkeys {
         if self.registered.get(&binding.action) == Some(&hotkey) {
             return Ok(());
         }
-        self.unregister(binding.action);
+        // The new key first: refused, the action keeps its old one.
         self.manager.register(hotkey).map_err(|e| match e {
             global_hotkey::Error::AlreadyRegistered(_) => HotkeyError::AlreadyTaken,
             other => HotkeyError::System(other.to_string()),
         })?;
+        self.unregister(binding.action);
         self.actions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
