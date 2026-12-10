@@ -17,6 +17,7 @@ application.workspace = true
 infrastructure.workspace = true
 presentation.workspace = true
 crossbeam-channel.workspace = true
+tray-icon.workspace = true
 eframe.workspace = true
 egui.workspace = true
 unicorns-ui.workspace = true

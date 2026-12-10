@@ -3,6 +3,7 @@
 //! and picks the concrete adapters. No business logic here.
 
 mod dictation;
+mod tray;
 mod updates;
 
 use application::dictation_service::{Request, ServiceEvent};
@@ -35,6 +36,12 @@ struct DictatingUnicorns {
     /// The settings window, while open.
     settings_form: Option<SettingsForm>,
     updates: updates::UpdateControl,
+    /// `None` if the system has no tray: closing the window then quits.
+    tray: Option<tray::Tray>,
+    /// The mode ticked in the tray.
+    tray_mode: domain::mode::DictationMode,
+    /// « Quitter » was chosen: the window really closes.
+    quitting: bool,
     update_news: crossbeam_channel::Receiver<presentation::update_news::UpdateNews>,
 }
 
@@ -81,8 +88,18 @@ impl DictatingUnicorns {
         let repaint = cc.egui_ctx.clone();
         let (updates, update_news) =
             updates::start(settings.update_policy, move || repaint.request_repaint());
+        let wake = cc.egui_ctx.clone();
+        let tray = tray::Tray::new(icon_data(), settings.default_mode, move || {
+            wake.request_repaint();
+        })
+        .map_err(|e| log::warn!("icône de la barre système : {e}"))
+        .ok();
+        let tray_mode = settings.default_mode;
         Self {
             icon: icon_texture(&cc.egui_ctx),
+            tray,
+            tray_mode,
+            quitting: false,
             hotkeys,
             channels,
             status,
@@ -90,6 +107,47 @@ impl DictatingUnicorns {
             settings_form: None,
             updates,
             update_news,
+        }
+    }
+
+    /// What the tray asked, and the window's close button: with a tray, the
+    /// window is minimized and the app keeps listening for the hotkeys. Not
+    /// hidden: a hidden window gets no frame, so neither the listening
+    /// indicator nor the tray's actions would show. An update waiting for
+    /// the app to quit makes the close button quit.
+    fn tray(&mut self, ctx: &egui::Context) {
+        let actions = self
+            .tray
+            .as_ref()
+            .map(tray::Tray::actions)
+            .unwrap_or_default();
+        for action in actions {
+            match action {
+                tray::TrayAction::Open => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                tray::TrayAction::Mode(mode) => self.ask(Request::SwitchMode(mode)),
+                tray::TrayAction::Settings => self.handle(ctx, UiIntent::OpenSettings),
+                tray::TrayAction::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        if self.tray.is_some()
+            && !self.quitting
+            && !self.updates.pending.is_waiting()
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        if let Some(tray) = &self.tray {
+            if self.status.mode != self.tray_mode {
+                self.tray_mode = self.status.mode;
+                tray.show_mode(self.tray_mode);
+            }
         }
     }
 
@@ -286,6 +344,7 @@ impl eframe::App for DictatingUnicorns {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
+        self.tray(ctx);
         let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
         let level = self
             .channels

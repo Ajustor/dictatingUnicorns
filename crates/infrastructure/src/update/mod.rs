@@ -34,6 +34,14 @@ impl PendingMsi {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(msi);
     }
 
+    /// Whether an installer waits for the app to quit.
+    pub fn is_waiting(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
     /// Starts the installer if an update is waiting; to call as the app quits.
     pub fn run_on_quit(&self) {
         let msi = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();

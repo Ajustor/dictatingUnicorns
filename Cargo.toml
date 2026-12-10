@@ -39,6 +39,8 @@ enigo = "0.6"
 global-hotkey = "0.11"
 tts = "0.26"
 arboard = "3.7"
+# KSNI on Linux: D-Bus, no GTK nor libappindicator to install.
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 # `platform-verifier`: the system's certificates, as Coding Unicorns, so the
 # download works behind a company proxy.
 ureq = { version = "3", features = ["platform-verifier"] }

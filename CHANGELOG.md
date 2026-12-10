@@ -3,6 +3,14 @@
 Les versions suivent [Semantic Versioning](https://semver.org/lang/fr/) ; ce
 fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [Unreleased]
+
+### Ajouté
+
+- Icône dans la barre système : ouvrir l'app, passer en mode texte ou
+  tableur, réglages, quitter. Fermer la fenêtre la réduit : la dictée reste
+  disponible ; « Quitter » arrête l'app.
+
 ## [0.1.1] - 2026-12-10
 
 ### Ajouté
