@@ -66,14 +66,16 @@ jobs:
             artifact: dictatingUnicorns-windows-x64.exe
     steps:
       # The bare ubuntu:22.04 image has no toolchain. whisper-rs needs cmake
-      # and libclang, cpal ALSA, the window and the keyboard X11/xkbcommon.
+      # and libclang, cpal ALSA, the window and the keyboard X11/xkbcommon;
+      # ort-sys' build script downloads ONNX Runtime over OpenSSL (a build
+      # dependency only: the binary does not link it).
       - name: Prepare the Linux build container
         if: matrix.container
         timeout-minutes: 10
         run: |
           apt-get -o Acquire::Retries=5 update
           DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-            git curl ca-certificates build-essential pkg-config file cmake clang libclang-dev \
+            git curl ca-certificates build-essential pkg-config file cmake clang libclang-dev libssl-dev \
             libasound2-dev libxkbcommon-dev libx11-dev libxi-dev libxtst-dev libxcb1-dev libwayland-dev
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
