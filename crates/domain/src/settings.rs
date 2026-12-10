@@ -136,6 +136,9 @@ pub enum InvalidSettings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub trigger: TriggerMode,
+    /// The microphone, by the name the system gives it; `None` is the
+    /// system's default one.
+    pub microphone: Option<String>,
     /// Starts and stops a dictation.
     pub dictation_hotkey: Hotkey,
     /// Reads the selection of the active app aloud, if set.
@@ -158,6 +161,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             trigger: TriggerMode::Hold,
+            microphone: None,
             dictation_hotkey: Hotkey::default(),
             read_selection_hotkey: None,
             switch_mode_hotkey: Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE).ok(),
@@ -247,6 +251,11 @@ mod tests {
 
     fn f8() -> Hotkey {
         Hotkey::new(Function(8), HotkeyModifiers::NONE).expect("valid hotkey")
+    }
+
+    #[test]
+    fn the_system_microphone_is_used_by_default() {
+        assert_eq!(Settings::default().microphone, None);
     }
 
     #[test]

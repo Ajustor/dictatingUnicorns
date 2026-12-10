@@ -13,6 +13,9 @@ use crate::errors::{
 };
 
 pub trait AudioRecorder: Send {
+    /// The microphone of the next recordings, by name; `None` is the
+    /// system's default one. A name it cannot find falls back to it.
+    fn use_microphone(&mut self, name: Option<&str>);
     fn start(&mut self) -> Result<(), AudioError>;
     /// The sound recorded since the start or the last drain, mono 16 kHz
     /// f32, while the recording goes on.
@@ -41,6 +44,12 @@ impl Default for SttOptions {
             previous: None,
         }
     }
+}
+
+/// The microphones plugged in, for the settings window.
+pub trait MicrophoneList: Send + Sync {
+    /// Their names, as `AudioRecorder::use_microphone` takes them.
+    fn names(&self) -> Result<Vec<String>, AudioError>;
 }
 
 pub trait SpeechToText: Send + Sync {

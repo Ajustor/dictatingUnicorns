@@ -62,9 +62,15 @@ pub struct FakeRecorder {
     left: std::collections::VecDeque<AudioClip>,
     recording: bool,
     fail_start: Option<AudioError>,
+    microphones: Log<Option<String>>,
 }
 
 impl FakeRecorder {
+    /// The microphones it was asked to use, in order.
+    pub fn microphones(&self) -> Log<Option<String>> {
+        self.microphones.clone()
+    }
+
     pub fn new(clip: AudioClip) -> Self {
         Self::streaming(Vec::new(), clip)
     }
@@ -78,6 +84,7 @@ impl FakeRecorder {
             left: std::collections::VecDeque::new(),
             recording: false,
             fail_start: None,
+            microphones: Log::default(),
         }
     }
 
@@ -97,6 +104,10 @@ impl Default for FakeRecorder {
 }
 
 impl AudioRecorder for FakeRecorder {
+    fn use_microphone(&mut self, name: Option<&str>) {
+        lock(&self.microphones.0).push(name.map(str::to_string));
+    }
+
     fn start(&mut self) -> Result<(), AudioError> {
         if let Some(error) = &self.fail_start {
             return Err(error.clone());

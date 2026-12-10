@@ -68,6 +68,8 @@ impl HotkeyFile {
 struct SettingsFile {
     /// "hold" or "toggle".
     trigger: String,
+    /// Its name as the system gives it; "" for the system's default one.
+    microphone: String,
     dictation_hotkey: HotkeyFile,
     read_selection_hotkey: Option<HotkeyFile>,
     /// Always written: `key = ""` turns it off (left out, it would come
@@ -99,6 +101,7 @@ impl From<&Settings> for SettingsFile {
                 TriggerMode::Toggle => "toggle",
             }
             .into(),
+            microphone: settings.microphone.clone().unwrap_or_default(),
             dictation_hotkey: HotkeyFile::from(&settings.dictation_hotkey),
             read_selection_hotkey: settings
                 .read_selection_hotkey
@@ -146,6 +149,10 @@ impl SettingsFile {
             _ => return Err(wrong("decimal_separator", &self.decimal_separator)),
         };
         let settings = Settings {
+            microphone: match self.microphone.as_str() {
+                "" => None,
+                name => Some(name.to_string()),
+            },
             trigger: match self.trigger.as_str() {
                 "hold" => TriggerMode::Hold,
                 "toggle" => TriggerMode::Toggle,
@@ -321,6 +328,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let settings = Settings {
             trigger: TriggerMode::Toggle,
+            microphone: Some("Casque USB (Realtek)".into()),
             dictation_hotkey: Hotkey::new(
                 HotkeyKey::Letter('d'),
                 HotkeyModifiers {

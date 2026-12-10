@@ -105,6 +105,10 @@ impl DictationService {
         announcements: Announcements,
         events: crossbeam_channel::Sender<ServiceEvent>,
     ) -> Self {
+        let mut ports = ports;
+        ports
+            .recorder
+            .use_microphone(settings.microphone.as_deref());
         Self {
             ports,
             grammar: grammar_of(&settings),
@@ -281,6 +285,11 @@ impl DictationService {
 
     /// New settings, once saved by `UpdateSettings`.
     pub fn apply_settings(&mut self, settings: Settings) {
+        if settings.microphone != self.settings.microphone {
+            self.ports
+                .recorder
+                .use_microphone(settings.microphone.as_deref());
+        }
         self.grammar = grammar_of(&settings);
         if settings.default_mode != self.settings.default_mode {
             self.mode = settings.default_mode;
@@ -520,6 +529,7 @@ mod tests {
         keys: Log<Action>,
         said: Log<String>,
         cues: Log<Cue>,
+        microphones: Log<Option<String>>,
         events: crossbeam_channel::Receiver<ServiceEvent>,
     }
 
@@ -538,6 +548,7 @@ mod tests {
             let (voice, said) = SilentTts::new();
             let (cues, played) = SilentCues::new();
             let (sender, events) = crossbeam_channel::unbounded();
+            let microphones = recorder.microphones();
             let ports = Ports {
                 recorder: Box::new(recorder),
                 detector: Box::new(PassThroughVad),
@@ -556,6 +567,7 @@ mod tests {
                 keys,
                 said,
                 cues: played,
+                microphones,
                 events,
             }
         }
@@ -1048,6 +1060,23 @@ mod tests {
         rig.dictate();
         rig.service.read_back();
         assert_eq!(rig.said.all(), vec!["Bonjour.".to_string()]);
+    }
+
+    #[test]
+    fn the_chosen_microphone_goes_to_the_recorder() {
+        let headset = Settings {
+            microphone: Some("Casque USB".into()),
+            ..Settings::default()
+        };
+        let mut rig = Rig::new(headset.clone(), &[]);
+        assert_eq!(rig.microphones.all(), vec![Some("Casque USB".to_string())]);
+        rig.service.apply_settings(headset);
+        assert_eq!(rig.microphones.all().len(), 1, "unchanged: not given again");
+        rig.service.apply_settings(Settings::default());
+        assert_eq!(
+            rig.microphones.all(),
+            vec![Some("Casque USB".to_string()), None]
+        );
     }
 
     #[test]

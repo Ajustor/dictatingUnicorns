@@ -7,14 +7,18 @@ use std::thread;
 
 use application::audio::AudioClip;
 use application::errors::AudioError;
-use application::ports::AudioRecorder;
+use application::ports::{AudioRecorder, MicrophoneList};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
 use super::convert::{to_mono, StreamResampler};
 
 enum Command {
-    Start(crossbeam_channel::Sender<Result<(), AudioError>>),
+    /// With the microphone's name, `None` for the default one.
+    Start(
+        Option<String>,
+        crossbeam_channel::Sender<Result<(), AudioError>>,
+    ),
     Drain(crossbeam_channel::Sender<Result<AudioClip, AudioError>>),
     Stop(crossbeam_channel::Sender<Result<AudioClip, AudioError>>),
 }
@@ -23,6 +27,7 @@ pub struct CpalRecorder {
     commands: crossbeam_channel::Sender<Command>,
     /// The last loudness, as f32 bits, for the meter.
     level: Arc<AtomicU32>,
+    microphone: Option<String>,
 }
 
 impl CpalRecorder {
@@ -38,7 +43,11 @@ impl CpalRecorder {
                 |e| log::error!("le thread audio n'a pas démarré : {e}"),
                 |_| (),
             );
-        Self { commands, level }
+        Self {
+            commands,
+            level,
+            microphone: None,
+        }
     }
 
     fn ask<T>(
@@ -62,8 +71,13 @@ impl Default for CpalRecorder {
 }
 
 impl AudioRecorder for CpalRecorder {
+    fn use_microphone(&mut self, name: Option<&str>) {
+        self.microphone = name.map(str::to_string);
+    }
+
     fn start(&mut self) -> Result<(), AudioError> {
-        self.ask(Command::Start)
+        let microphone = self.microphone.clone();
+        self.ask(|reply| Command::Start(microphone, reply))
     }
 
     fn drain(&mut self) -> Result<AudioClip, AudioError> {
@@ -100,8 +114,8 @@ fn audio_thread(commands: &crossbeam_channel::Receiver<Command>, level: &Arc<Ato
     let mut recording: Option<Recording> = None;
     for command in commands {
         match command {
-            Command::Start(reply) => {
-                let started = open(level).map(|r| recording = Some(r));
+            Command::Start(microphone, reply) => {
+                let started = open(level, microphone.as_deref()).map(|r| recording = Some(r));
                 let _ = reply.send(started);
             }
             Command::Drain(reply) => {
@@ -128,11 +142,9 @@ fn audio_thread(commands: &crossbeam_channel::Receiver<Command>, level: &Arc<Ato
     }
 }
 
-/// Opens the default microphone and starts filling a buffer, in mono.
-fn open(level: &Arc<AtomicU32>) -> Result<Recording, AudioError> {
-    let device = cpal::default_host()
-        .default_input_device()
-        .ok_or(AudioError::NoMicrophone)?;
+/// Opens the microphone and starts filling a buffer, in mono.
+fn open(level: &Arc<AtomicU32>, microphone: Option<&str>) -> Result<Recording, AudioError> {
+    let device = input_device(microphone).ok_or(AudioError::NoMicrophone)?;
     let config = device
         .default_input_config()
         .map_err(|e| AudioError::Device(e.to_string()))?;
@@ -189,4 +201,82 @@ where
             None,
         )
         .map_err(|e| AudioError::Device(e.to_string()))
+}
+
+/// Which of the microphones `names` to open: the one called `wanted`, or the
+/// system's default one (`None`) when nothing is wanted or it is unplugged.
+fn pick(names: &[String], wanted: Option<&str>) -> Option<usize> {
+    let wanted = wanted?;
+    names.iter().position(|name| name == wanted)
+}
+
+/// The name of `device`, as the system shows it.
+fn name_of(device: &cpal::Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_string())
+}
+
+/// The microphones plugged in, with cpal.
+pub struct CpalMicrophones;
+
+impl MicrophoneList for CpalMicrophones {
+    fn names(&self) -> Result<Vec<String>, AudioError> {
+        let devices = cpal::default_host()
+            .input_devices()
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        Ok(devices.filter_map(|d| name_of(&d)).collect())
+    }
+}
+
+/// The microphone called `wanted`, or the system's default one.
+fn input_device(wanted: Option<&str>) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    if wanted.is_some() {
+        let devices: Vec<cpal::Device> = host
+            .input_devices()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        let names: Vec<String> = devices
+            .iter()
+            .map(|d| name_of(d).unwrap_or_default())
+            .collect();
+        match pick(&names, wanted) {
+            Some(i) => return devices.into_iter().nth(i),
+            None => log::warn!(
+                "micro « {} » introuvable : micro par défaut",
+                wanted.unwrap_or_default()
+            ),
+        }
+    }
+    host.default_input_device()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    fn plugged() -> Vec<String> {
+        vec!["Micro intégré".into(), "Casque USB".into()]
+    }
+
+    #[rstest]
+    #[case(Some("Casque USB"), Some(1))]
+    #[case(Some("Micro intégré"), Some(0))]
+    #[case(None, None)]
+    #[case(Some("Casque débranché"), None)]
+    fn the_wanted_microphone_is_found_by_name(
+        #[case] wanted: Option<&str>,
+        #[case] expected: Option<usize>,
+    ) {
+        assert_eq!(pick(&plugged(), wanted), expected);
+    }
+
+    /// Needs a sound card: `cargo test -p infrastructure -- --ignored`.
+    #[test]
+    #[ignore = "needs the machine's microphones"]
+    fn the_plugged_microphones_have_names() {
+        let names = CpalMicrophones.names().expect("listed");
+        println!("{names:#?}");
+        assert!(names.iter().all(|name| !name.is_empty()));
+    }
 }
