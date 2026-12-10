@@ -24,6 +24,8 @@ pub struct Status {
     pub hotkey: String,
     pub trigger: TriggerMode,
     pub mode: DictationMode,
+    /// The hotkey that switches the mode, as the user reads it.
+    pub switch_hotkey: Option<String>,
     /// The last thing worth telling: nothing heard, a failure.
     pub notice: Option<String>,
 }
@@ -73,6 +75,15 @@ pub fn mode_label(mode: DictationMode) -> &'static str {
     match mode {
         DictationMode::Text => "Mode texte",
         DictationMode::Spreadsheet => "Mode tableur",
+    }
+}
+
+/// The mode, and how to switch it: « Mode texte · F8 pour changer ».
+pub fn mode_line(status: &Status) -> String {
+    let mode = mode_label(status.mode);
+    match &status.switch_hotkey {
+        Some(key) => format!("{mode} · {key} pour changer"),
+        None => mode.to_string(),
     }
 }
 
@@ -140,6 +151,7 @@ mod tests {
             hotkey: "F9".into(),
             trigger: TriggerMode::Hold,
             mode: DictationMode::Text,
+            switch_hotkey: Some("F8".into()),
             notice: None,
         }
     }
@@ -240,6 +252,15 @@ mod tests {
     #[case(DictationMode::Spreadsheet, "Mode tableur")]
     fn modes_have_a_name(#[case] mode: DictationMode, #[case] label: &str) {
         assert_eq!(mode_label(mode), label);
+    }
+
+    #[test]
+    fn the_mode_line_tells_which_key_switches() {
+        let mut ready = status(ModelStatus::Ready, SessionState::Idle);
+        assert_eq!(mode_line(&ready), "Mode texte · F8 pour changer");
+        ready.mode = DictationMode::Spreadsheet;
+        ready.switch_hotkey = None;
+        assert_eq!(mode_line(&ready), "Mode tableur");
     }
 
     #[test]

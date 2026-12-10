@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! dictatingUnicorns' composition root: the one place that knows every crate
 //! and picks the concrete adapters. No business logic here.
 
@@ -6,7 +7,7 @@ mod dictation;
 use application::dictation_service::ServiceEvent;
 use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource, SettingsRepository};
 use domain::session::SessionState;
-use domain::settings::Settings;
+use domain::settings::{Hotkey, Settings};
 use infrastructure::hotkeys::global_hotkeys::GlobalHotkeys;
 use infrastructure::settings::toml_settings::TomlSettings;
 use presentation::i18n;
@@ -35,10 +36,23 @@ impl DictatingUnicorns {
             hotkey: hotkey_label(&settings.dictation_hotkey, cfg!(target_os = "macos")),
             trigger: settings.trigger,
             mode: settings.default_mode,
+            // Shown once registered: another app may hold it.
+            switch_hotkey: None,
             notice,
         };
         // On the window's thread: global hotkeys need its event loop.
         let hotkeys = register_hotkeys(&settings)
+            .map(|(hotkeys, switch)| {
+                match switch {
+                    Ok(Some(hotkey)) => {
+                        status.switch_hotkey =
+                            Some(hotkey_label(&hotkey, cfg!(target_os = "macos")));
+                    }
+                    Ok(None) => {}
+                    Err(e) => status.notice = Some(e),
+                }
+                hotkeys
+            })
             .map_err(|e| status.notice = Some(e))
             .ok();
         let channels = hotkeys.as_ref().and_then(|hotkeys| {
@@ -115,8 +129,12 @@ fn load_settings() -> (Settings, Option<String>) {
     }
 }
 
-/// The dictation hotkey, registered system-wide.
-fn register_hotkeys(settings: &Settings) -> Result<GlobalHotkeys, String> {
+/// The dictation hotkey and the mode hotkey, registered system-wide.
+/// The hotkeys, and the mode hotkey if it could be registered: dictation
+/// still works without it, so its failure is only told.
+fn register_hotkeys(
+    settings: &Settings,
+) -> Result<(GlobalHotkeys, Result<Option<Hotkey>, String>), String> {
     let mut hotkeys = GlobalHotkeys::new().map_err(|e| e.to_string())?;
     hotkeys
         .register(&HotkeyBinding {
@@ -124,7 +142,20 @@ fn register_hotkeys(settings: &Settings) -> Result<GlobalHotkeys, String> {
             hotkey: settings.dictation_hotkey,
         })
         .map_err(|e| e.to_string())?;
-    Ok(hotkeys)
+    let switch = match settings.switch_mode_hotkey {
+        Some(hotkey) => hotkeys
+            .register(&HotkeyBinding {
+                action: HotkeyAction::SwitchMode,
+                hotkey,
+            })
+            .map(|()| Some(hotkey))
+            .map_err(|e| {
+                log::warn!("touche de changement de mode : {e}");
+                format!("changement de mode au clavier indisponible ({e}) : dites « mode tableur »")
+            }),
+        None => Ok(None),
+    };
+    Ok((hotkeys, switch))
 }
 
 impl eframe::App for DictatingUnicorns {

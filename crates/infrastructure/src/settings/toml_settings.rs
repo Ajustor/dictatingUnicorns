@@ -41,6 +41,16 @@ impl From<&Hotkey> for HotkeyFile {
 }
 
 impl HotkeyFile {
+    /// No key at all: `key = ""`.
+    fn none() -> Self {
+        Self {
+            key: String::new(),
+            primary: false,
+            alt: false,
+            shift: false,
+        }
+    }
+
     fn to_hotkey(&self) -> Result<Hotkey, SettingsError> {
         let key = parse_key(&self.key)
             .ok_or_else(|| SettingsError::Read(format!("touche inconnue : {}", self.key)))?;
@@ -60,6 +70,9 @@ struct SettingsFile {
     trigger: String,
     dictation_hotkey: HotkeyFile,
     read_selection_hotkey: Option<HotkeyFile>,
+    /// Always written: `key = ""` turns it off (left out, it would come
+    /// back as the default F8).
+    switch_mode_hotkey: HotkeyFile,
     /// "text" or "spreadsheet".
     default_mode: String,
     preview: bool,
@@ -91,6 +104,11 @@ impl From<&Settings> for SettingsFile {
                 .read_selection_hotkey
                 .as_ref()
                 .map(HotkeyFile::from),
+            switch_mode_hotkey: settings
+                .switch_mode_hotkey
+                .as_ref()
+                .map(HotkeyFile::from)
+                .unwrap_or_else(HotkeyFile::none),
             default_mode: match settings.default_mode {
                 DictationMode::Text => "text",
                 DictationMode::Spreadsheet => "spreadsheet",
@@ -139,6 +157,10 @@ impl SettingsFile {
                 .as_ref()
                 .map(HotkeyFile::to_hotkey)
                 .transpose()?,
+            switch_mode_hotkey: match self.switch_mode_hotkey.key.as_str() {
+                "" => None,
+                _ => Some(self.switch_mode_hotkey.to_hotkey()?),
+            },
             default_mode: match self.default_mode.as_str() {
                 "text" => DictationMode::Text,
                 "spreadsheet" => DictationMode::Spreadsheet,
@@ -311,6 +333,9 @@ mod tests {
             read_selection_hotkey: Some(
                 Hotkey::new(HotkeyKey::Function(10), HotkeyModifiers::NONE).expect("valid"),
             ),
+            switch_mode_hotkey: Some(
+                Hotkey::new(HotkeyKey::Function(11), HotkeyModifiers::NONE).expect("valid"),
+            ),
             default_mode: DictationMode::Spreadsheet,
             preview: true,
             decimal_separator: '.',
@@ -318,6 +343,17 @@ mod tests {
             model: ModelId::LargeV3TurboQ5,
             sound_feedback: false,
             text_scale: 150,
+        };
+        store(&dir).save(&settings).expect("saved");
+        assert_eq!(store(&dir).load(), Ok(settings));
+    }
+
+    #[test]
+    fn no_mode_hotkey_stays_none_once_saved() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let settings = Settings {
+            switch_mode_hotkey: None,
+            ..Settings::default()
         };
         store(&dir).save(&settings).expect("saved");
         assert_eq!(store(&dir).load(), Ok(settings));
@@ -343,9 +379,20 @@ mod tests {
         assert!(text.contains("trigger = \"hold\""), "{text}");
         assert!(text.contains("default_mode = \"text\""), "{text}");
         assert!(text.contains("key = \"F9\""), "{text}");
+        assert!(text.contains("[switch_mode_hotkey]"), "{text}");
+    }
+
+    #[test]
+    fn an_older_file_gets_f8_to_switch_modes() {
+        let settings = load_text("trigger = \"hold\"\n").expect("loads");
+        assert_eq!(
+            settings.switch_mode_hotkey,
+            Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE).ok()
+        );
     }
 
     #[rstest]
+    #[case("[switch_mode_hotkey]\nkey = \"F9\"")]
     #[case("trigger = \"sometimes\"")]
     #[case("default_mode = \"poetry\"")]
     #[case("model = \"huge\"")]

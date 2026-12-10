@@ -24,6 +24,13 @@ impl UpdateSettings<'_> {
             })?,
             None => self.hotkeys.unregister(HotkeyAction::ReadSelection),
         }
+        match settings.switch_mode_hotkey {
+            Some(hotkey) => self.hotkeys.register(&HotkeyBinding {
+                action: HotkeyAction::SwitchMode,
+                hotkey,
+            })?,
+            None => self.hotkeys.unregister(HotkeyAction::SwitchMode),
+        }
         self.repository.save(settings)?;
         Ok(())
     }
@@ -47,6 +54,7 @@ mod tests {
         let (mut hotkeys, registered) = ManualHotkeys::new();
         let settings = Settings {
             read_selection_hotkey: Some(f10()),
+            switch_mode_hotkey: None,
             ..Settings::default()
         };
         let result = UpdateSettings {
@@ -69,6 +77,23 @@ mod tests {
             ]
         );
         assert_eq!(repository.saved(), Some(settings));
+    }
+
+    #[test]
+    fn the_mode_hotkey_is_registered_too() {
+        let repository = InMemorySettings::default();
+        let (mut hotkeys, registered) = ManualHotkeys::new();
+        let result = UpdateSettings {
+            repository: &repository,
+            hotkeys: &mut hotkeys,
+        }
+        .execute(&Settings::default());
+        assert_eq!(result, Ok(()));
+        assert!(registered.all().contains(&HotkeyBinding {
+            action: HotkeyAction::SwitchMode,
+            hotkey: Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE)
+                .expect("valid hotkey"),
+        }));
     }
 
     #[test]

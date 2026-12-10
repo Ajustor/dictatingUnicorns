@@ -128,7 +128,7 @@ pub enum InvalidSettings {
     TextScale,
     #[error("« {0} » ne peut pas servir de séparateur décimal")]
     DecimalSeparator(char),
-    #[error("la dictée et la lecture de la sélection ont le même raccourci")]
+    #[error("deux actions ont le même raccourci")]
     SameHotkeys,
 }
 
@@ -140,6 +140,8 @@ pub struct Settings {
     pub dictation_hotkey: Hotkey,
     /// Reads the selection of the active app aloud, if set.
     pub read_selection_hotkey: Option<Hotkey>,
+    /// Switches between text and spreadsheet mode, if set.
+    pub switch_mode_hotkey: Option<Hotkey>,
     pub default_mode: DictationMode,
     /// Show the transcript before typing it.
     pub preview: bool,
@@ -158,6 +160,7 @@ impl Default for Settings {
             trigger: TriggerMode::Hold,
             dictation_hotkey: Hotkey::default(),
             read_selection_hotkey: None,
+            switch_mode_hotkey: Hotkey::new(HotkeyKey::Function(8), HotkeyModifiers::NONE).ok(),
             default_mode: DictationMode::Text,
             preview: false,
             decimal_separator: ',',
@@ -178,7 +181,19 @@ impl Settings {
         if self.decimal_separator != ',' && self.decimal_separator != '.' {
             return Err(InvalidSettings::DecimalSeparator(self.decimal_separator));
         }
-        if self.read_selection_hotkey == Some(self.dictation_hotkey) {
+        let set: Vec<Hotkey> = [
+            Some(self.dictation_hotkey),
+            self.read_selection_hotkey,
+            self.switch_mode_hotkey,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if set
+            .iter()
+            .enumerate()
+            .any(|(i, a)| set[i + 1..].contains(a))
+        {
             return Err(InvalidSettings::SameHotkeys);
         }
         Ok(())
@@ -228,6 +243,34 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings.validate(), expected);
+    }
+
+    fn f8() -> Hotkey {
+        Hotkey::new(Function(8), HotkeyModifiers::NONE).expect("valid hotkey")
+    }
+
+    #[test]
+    fn f8_switches_the_mode_by_default() {
+        assert_eq!(Settings::default().switch_mode_hotkey, Some(f8()));
+    }
+
+    #[test]
+    fn the_mode_hotkey_must_differ_from_the_others() {
+        let on_dictation = Settings {
+            switch_mode_hotkey: Some(Hotkey::default()),
+            ..Settings::default()
+        };
+        assert_eq!(on_dictation.validate(), Err(InvalidSettings::SameHotkeys));
+        let on_reading = Settings {
+            read_selection_hotkey: Some(f8()),
+            ..Settings::default()
+        };
+        assert_eq!(on_reading.validate(), Err(InvalidSettings::SameHotkeys));
+        let none = Settings {
+            switch_mode_hotkey: None,
+            ..Settings::default()
+        };
+        assert_eq!(none.validate(), Ok(()));
     }
 
     #[test]

@@ -84,6 +84,8 @@ pub trait SelectionReader: Send {
 pub enum HotkeyAction {
     Dictate,
     ReadSelection,
+    /// Text mode ↔ spreadsheet mode.
+    SwitchMode,
 }
 
 /// A hotkey and what it does.

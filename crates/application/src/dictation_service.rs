@@ -155,6 +155,14 @@ impl DictationService {
                 }
             }
             (HotkeyAction::ReadSelection, _) => {}
+            (HotkeyAction::SwitchMode, KeyState::Pressed) => {
+                let other = match self.mode {
+                    DictationMode::Text => DictationMode::Spreadsheet,
+                    DictationMode::Spreadsheet => DictationMode::Text,
+                };
+                self.switch_mode(other);
+            }
+            (HotkeyAction::SwitchMode, KeyState::Released) => {}
         }
     }
 
@@ -1040,6 +1048,32 @@ mod tests {
         rig.dictate();
         rig.service.read_back();
         assert_eq!(rig.said.all(), vec!["Bonjour.".to_string()]);
+    }
+
+    #[test]
+    fn the_mode_hotkey_switches_between_text_and_spreadsheet() {
+        let mut rig = Rig::new(Settings::default(), &[]);
+        let switch = HotkeyEvent {
+            action: HotkeyAction::SwitchMode,
+            state: KeyState::Pressed,
+        };
+        rig.service.hotkey(switch);
+        assert_eq!(rig.service.mode(), DictationMode::Spreadsheet);
+        rig.service.hotkey(HotkeyEvent {
+            action: HotkeyAction::SwitchMode,
+            state: KeyState::Released,
+        });
+        assert_eq!(rig.service.mode(), DictationMode::Spreadsheet);
+        rig.service.hotkey(switch);
+        assert_eq!(rig.service.mode(), DictationMode::Text);
+        assert_eq!(
+            rig.events(),
+            vec![
+                ServiceEvent::ModeChanged(DictationMode::Spreadsheet),
+                ServiceEvent::ModeChanged(DictationMode::Text),
+            ]
+        );
+        assert_eq!(rig.said.all(), vec!["Mode tableur", "Mode texte"]);
     }
 
     #[test]
