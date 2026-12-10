@@ -1,7 +1,15 @@
 //! dictatingUnicorns' composition root: the one place that knows every crate
 //! and picks the concrete adapters. No business logic here.
 
+mod dictation;
+
+use application::dictation_service::ServiceEvent;
+use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource};
+use domain::session::SessionState;
+use domain::settings::Settings;
+use infrastructure::hotkeys::global_hotkeys::GlobalHotkeys;
 use presentation::i18n;
+use presentation::status::{hotkey_label, ModelStatus, Status};
 
 /// The suite's unicorn, holding a microphone.
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
@@ -9,21 +17,92 @@ const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
 struct DictatingUnicorns {
     /// The icon at the title bar's left; `None` if it could not be decoded.
     icon: Option<egui::TextureHandle>,
+    /// Kept alive: dropping it would release the hotkeys.
+    _hotkeys: Option<GlobalHotkeys>,
+    channels: Option<dictation::Channels>,
+    status: Status,
 }
 
 impl DictatingUnicorns {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let palettes = unicorns_ui::Palettes::family();
         unicorns_ui::install(&cc.egui_ctx, &palettes, egui::ThemePreference::System);
+        let settings = Settings::default();
+        let mut status = Status {
+            model: ModelStatus::Loading,
+            session: SessionState::Idle,
+            hotkey: hotkey_label(&settings.dictation_hotkey, cfg!(target_os = "macos")),
+            notice: None,
+        };
+        // On the window's thread: global hotkeys need its event loop.
+        let hotkeys = register_hotkeys(&settings)
+            .map_err(|e| status.notice = Some(e))
+            .ok();
+        let channels = hotkeys.as_ref().and_then(|hotkeys| {
+            let ctx = cc.egui_ctx.clone();
+            dictation::start(settings, hotkeys.events(), move || ctx.request_repaint())
+                .map_err(|e| status.notice = Some(format!("la dictée n'a pas démarré : {e}")))
+                .ok()
+        });
         Self {
             icon: icon_texture(&cc.egui_ctx),
+            _hotkeys: hotkeys,
+            channels,
+            status,
+        }
+    }
+
+    /// Takes in what the threads said since the last frame.
+    fn listen(&mut self) {
+        let Some(channels) = &self.channels else {
+            return;
+        };
+        for model in channels.model.try_iter() {
+            self.status.model = model;
+        }
+        for event in channels.service.try_iter() {
+            match event {
+                ServiceEvent::State(state) => {
+                    if state == SessionState::Listening {
+                        self.status.notice = None;
+                    }
+                    self.status.session = state;
+                }
+                ServiceEvent::NothingHeard => {
+                    self.status.notice = Some("Rien entendu.".into());
+                }
+                ServiceEvent::Busy => {
+                    self.status.notice = Some("Une dictée est déjà en cours.".into());
+                }
+                ServiceEvent::Failed(error) => {
+                    log::warn!("dictée : {error}");
+                    self.status.notice = Some(error.to_string());
+                }
+                // The preview bubble and the mode pill come with milestone 6.
+                ServiceEvent::Preview { .. }
+                | ServiceEvent::PreviewClosed
+                | ServiceEvent::ModeChanged(_) => {}
+            }
         }
     }
 }
 
+/// The dictation hotkey, registered system-wide.
+fn register_hotkeys(settings: &Settings) -> Result<GlobalHotkeys, String> {
+    let mut hotkeys = GlobalHotkeys::new().map_err(|e| e.to_string())?;
+    hotkeys
+        .register(&HotkeyBinding {
+            action: HotkeyAction::Dictate,
+            hotkey: settings.dictation_hotkey,
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(hotkeys)
+}
+
 impl eframe::App for DictatingUnicorns {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        presentation::main_window::show(ctx, self.icon.as_ref());
+        self.listen();
+        presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
     }
 }
 

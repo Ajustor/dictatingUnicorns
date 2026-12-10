@@ -1,3 +1,11 @@
 //! The adapters: one implementation of an application port per technology
 //! (whisper-rs, cpal, enigo…). External crates are used here and nowhere
 //! else, and their errors are converted before leaving the adapter.
+
+pub mod audio;
+pub mod hotkeys;
+pub mod models;
+pub mod output;
+pub mod placeholders;
+pub mod stt;
+pub mod vad;

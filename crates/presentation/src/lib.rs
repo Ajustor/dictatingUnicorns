@@ -4,3 +4,4 @@
 
 pub mod i18n;
 pub mod main_window;
+pub mod status;

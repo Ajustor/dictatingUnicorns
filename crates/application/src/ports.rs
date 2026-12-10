@@ -87,7 +87,9 @@ pub struct HotkeyEvent {
     pub state: KeyState,
 }
 
-pub trait HotkeySource: Send {
+/// Lives on the thread of the window's event loop, which global hotkeys
+/// need (the main thread on macOS): not `Send`.
+pub trait HotkeySource {
     /// Registers `binding`, replacing the hotkey of the same action.
     fn register(&mut self, binding: &HotkeyBinding) -> Result<(), HotkeyError>;
     /// Removes the hotkey of `action`, if any.

@@ -1,12 +1,13 @@
-//! The main window: the suite's title bar over an empty page.
+//! The main window: the suite's title bar over the dictation's status.
 
 use crate::i18n;
+use crate::status::{headline, Status};
 
 /// Height of the title bar, in points.
 const TITLE_BAR_HEIGHT: f32 = 36.0;
 
 /// Draw the whole window for this frame, `icon` at the title bar's left.
-pub fn show(ctx: &egui::Context, icon: Option<&egui::TextureHandle>) {
+pub fn show(ctx: &egui::Context, icon: Option<&egui::TextureHandle>, status: &Status) {
     let palette = unicorns_ui::Palette::of_ctx(ctx, ctx.theme());
 
     egui::TopBottomPanel::top("title_bar")
@@ -27,7 +28,13 @@ pub fn show(ctx: &egui::Context, icon: Option<&egui::TextureHandle>) {
         });
 
     egui::CentralPanel::default().show(ctx, |ui| {
-        unicorns_ui::kit::empty_state(ui, egui_phosphor::regular::MICROPHONE, i18n::EMPTY_WINDOW);
+        let (glyph, text) = headline(status);
+        unicorns_ui::kit::empty_state(ui, glyph, &text);
+        if let Some(notice) = &status.notice {
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new(notice).weak());
+            });
+        }
     });
 
     // Last, so the edges are sensed over everything else.

@@ -1,0 +1,210 @@
+//! What the main window says: where the model is, what the dictation is
+//! doing, and the last thing that went wrong.
+
+use domain::session::SessionState;
+use domain::settings::{Hotkey, HotkeyKey};
+
+/// Where the transcription model is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelStatus {
+    /// Downloading, from 0.0 to 1.0.
+    Downloading(f32),
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// The main window's view model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Status {
+    pub model: ModelStatus,
+    pub session: SessionState,
+    /// The dictation hotkey, as the user reads it (« F9 »).
+    pub hotkey: String,
+    /// The last thing worth telling: nothing heard, a failure.
+    pub notice: Option<String>,
+}
+
+/// A hotkey as written on the keyboard: « Ctrl+Maj+D », « F9 ».
+pub fn hotkey_label(hotkey: &Hotkey, macos: bool) -> String {
+    let m = hotkey.modifiers();
+    let mut parts: Vec<String> = Vec::new();
+    if m.primary {
+        parts.push(if macos { "Cmd" } else { "Ctrl" }.into());
+    }
+    if m.alt {
+        parts.push(if macos { "Option" } else { "Alt" }.into());
+    }
+    if m.shift {
+        parts.push("Maj".into());
+    }
+    parts.push(key_label(hotkey.key()));
+    parts.join("+")
+}
+
+fn key_label(key: HotkeyKey) -> String {
+    match key {
+        HotkeyKey::Function(n) => format!("F{n}"),
+        HotkeyKey::Numpad(n) => format!("Pavé num. {n}"),
+        HotkeyKey::Digit(n) => n.to_string(),
+        HotkeyKey::Letter(c) => c.to_ascii_uppercase().to_string(),
+        HotkeyKey::Pause => "Pause".into(),
+        HotkeyKey::Insert => "Inser".into(),
+        HotkeyKey::ScrollLock => "Arrêt défil".into(),
+        HotkeyKey::Home => "Début".into(),
+        HotkeyKey::End => "Fin".into(),
+        HotkeyKey::PageUp => "Page préc.".into(),
+        HotkeyKey::PageDown => "Page suiv.".into(),
+        HotkeyKey::NumpadEnter => "Entrée (pavé num.)".into(),
+        HotkeyKey::NumpadAdd => "+ (pavé num.)".into(),
+        HotkeyKey::NumpadSubtract => "- (pavé num.)".into(),
+        HotkeyKey::NumpadMultiply => "* (pavé num.)".into(),
+        HotkeyKey::NumpadDivide => "/ (pavé num.)".into(),
+        HotkeyKey::NumpadDecimal => ". (pavé num.)".into(),
+        HotkeyKey::Space => "Espace".into(),
+    }
+}
+
+/// The icon and the sentence that sum up `status`.
+pub fn headline(status: &Status) -> (&'static str, String) {
+    use egui_phosphor::regular as icon;
+    // A dictation under way first: recording starts even before the model.
+    match status.session {
+        SessionState::Listening => return (icon::WAVEFORM, "À l'écoute…".into()),
+        SessionState::Transcribing => return (icon::HOURGLASS, "Transcription…".into()),
+        SessionState::Previewing => return (icon::CHAT_TEXT, "Relisez l'aperçu.".into()),
+        SessionState::Idle => {}
+    }
+    match &status.model {
+        ModelStatus::Downloading(progress) => (
+            icon::DOWNLOAD_SIMPLE,
+            format!(
+                "Téléchargement du modèle de transcription : {}\u{a0}%",
+                (progress.clamp(0.0, 1.0) * 100.0).floor()
+            ),
+        ),
+        ModelStatus::Loading => (
+            icon::HOURGLASS,
+            "Chargement du modèle de transcription…".into(),
+        ),
+        ModelStatus::Failed(why) => (
+            icon::WARNING,
+            format!("Le modèle n'a pas pu être préparé : {why}"),
+        ),
+        ModelStatus::Ready => (
+            icon::MICROPHONE,
+            format!(
+                "Maintenez {} et parlez : le texte s'écrit là où est le curseur.",
+                status.hotkey
+            ),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::settings::HotkeyModifiers;
+    use egui_phosphor::regular as icon;
+    use rstest::rstest;
+
+    fn status(model: ModelStatus, session: SessionState) -> Status {
+        Status {
+            model,
+            session,
+            hotkey: "F9".into(),
+            notice: None,
+        }
+    }
+
+    #[rstest]
+    #[case(HotkeyKey::Function(9), HotkeyModifiers::NONE, false, "F9")]
+    #[case(HotkeyKey::Pause, HotkeyModifiers::NONE, false, "Pause")]
+    #[case(HotkeyKey::Numpad(0), HotkeyModifiers::NONE, false, "Pavé num. 0")]
+    #[case(
+        HotkeyKey::Letter('d'),
+        HotkeyModifiers { primary: true, alt: false, shift: true },
+        false,
+        "Ctrl+Maj+D"
+    )]
+    #[case(
+        HotkeyKey::Letter('d'),
+        HotkeyModifiers { primary: true, alt: true, shift: false },
+        true,
+        "Cmd+Option+D"
+    )]
+    #[case(
+        HotkeyKey::Digit(1),
+        HotkeyModifiers { primary: false, alt: true, shift: false },
+        false,
+        "Alt+1"
+    )]
+    fn hotkeys_read_as_on_the_keyboard(
+        #[case] key: HotkeyKey,
+        #[case] modifiers: HotkeyModifiers,
+        #[case] macos: bool,
+        #[case] expected: &str,
+    ) {
+        let hotkey = Hotkey::new(key, modifiers).expect("valid hotkey");
+        assert_eq!(hotkey_label(&hotkey, macos), expected);
+    }
+
+    #[test]
+    fn the_download_shows_its_percentage() {
+        let (glyph, text) = headline(&status(ModelStatus::Downloading(0.423), SessionState::Idle));
+        assert_eq!(glyph, icon::DOWNLOAD_SIMPLE);
+        assert_eq!(
+            text,
+            "Téléchargement du modèle de transcription : 42\u{a0}%"
+        );
+    }
+
+    #[test]
+    fn a_ready_idle_dictation_tells_which_key_to_hold() {
+        let (glyph, text) = headline(&status(ModelStatus::Ready, SessionState::Idle));
+        assert_eq!(glyph, icon::MICROPHONE);
+        assert_eq!(
+            text,
+            "Maintenez F9 et parlez : le texte s'écrit là où est le curseur."
+        );
+    }
+
+    #[rstest]
+    #[case(SessionState::Listening, icon::WAVEFORM, "À l'écoute…")]
+    #[case(SessionState::Transcribing, icon::HOURGLASS, "Transcription…")]
+    #[case(SessionState::Previewing, icon::CHAT_TEXT, "Relisez l'aperçu.")]
+    fn the_dictation_shows_what_it_does(
+        #[case] session: SessionState,
+        #[case] glyph: &str,
+        #[case] text: &str,
+    ) {
+        assert_eq!(
+            headline(&status(ModelStatus::Ready, session)),
+            (glyph, text.to_string())
+        );
+    }
+
+    #[test]
+    fn the_model_loading_comes_first() {
+        let (glyph, text) = headline(&status(ModelStatus::Loading, SessionState::Idle));
+        assert_eq!(glyph, icon::HOURGLASS);
+        assert_eq!(text, "Chargement du modèle de transcription…");
+    }
+
+    #[test]
+    fn a_model_failure_says_why() {
+        let (glyph, text) = headline(&status(
+            ModelStatus::Failed("pas de réseau".into()),
+            SessionState::Idle,
+        ));
+        assert_eq!(glyph, icon::WARNING);
+        assert_eq!(text, "Le modèle n'a pas pu être préparé : pas de réseau");
+    }
+
+    #[test]
+    fn recording_shows_even_while_the_model_loads() {
+        // The recording starts at once; only the transcription waits.
+        let (glyph, _) = headline(&status(ModelStatus::Loading, SessionState::Listening));
+        assert_eq!(glyph, icon::WAVEFORM);
+    }
+}

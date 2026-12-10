@@ -12,6 +12,8 @@ rust-version = "1.89"
 # the version checked at that time.
 [workspace.dependencies]
 domain = { path = "crates/domain" }
+application = { path = "crates/application" }
+infrastructure = { path = "crates/infrastructure" }
 presentation = { path = "crates/presentation" }
 eframe = "0.31"
 egui = "0.31"
@@ -22,6 +24,19 @@ egui-phosphor = "0.9"
 anyhow = "1"
 thiserror = "2"
 crossbeam-channel = "0.5"
+# Milestone 4: the first real dictation.
+whisper-rs = "0.16"
+cpal = "0.18"
+rubato = "5"
+audioadapter-buffers = "5"
+enigo = "0.6"
+global-hotkey = "0.11"
+# `platform-verifier`: the system's certificates, as Coding Unicorns, so the
+# download works behind a company proxy.
+ureq = { version = "3", features = ["platform-verifier"] }
+sha2 = "0.10"
+dirs-next = "2"
+tempfile = "3"
 rstest = "0.29"
 insta = "1.49"
 log = "0.4"
@@ -39,3 +54,7 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# whisper.cpp is far too slow unoptimised: build it optimised even in debug.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3

@@ -1,0 +1,171 @@
+//! The threads behind the window. The dictation service runs on a worker
+//! thread fed by the hotkeys; Whisper runs on a thread of its own, so a
+//! press during a transcription gets its « busy » beep at once.
+
+use std::cell::Cell;
+use std::thread;
+
+use application::dictation_service::{DictationService, Ports, ServiceEvent};
+use application::errors::SttError;
+use application::ports::{HotkeyEvent, ModelStore, SttOptions};
+use application::use_cases::prepare_model::PrepareModel;
+use application::use_cases::stop_dictation::Speech;
+use application::use_cases::switch_mode::Announcements;
+use application::use_cases::transcribe::{Heard, TranscribeSpeech};
+use crossbeam_channel::{select, Receiver, Sender};
+use domain::settings::Settings;
+use infrastructure::audio::cpal_recorder::CpalRecorder;
+use infrastructure::models::http_model_store::HttpModelStore;
+use infrastructure::output::enigo_keyboard::EnigoKeyboard;
+use infrastructure::placeholders::{NoCues, NoKeyboard, NoSelection, NoVoice};
+use infrastructure::stt::whisper_stt::WhisperStt;
+use infrastructure::vad::energy::EnergyDetector;
+use presentation::status::ModelStatus;
+
+/// What the window hears from the threads.
+pub struct Channels {
+    pub service: Receiver<ServiceEvent>,
+    pub model: Receiver<ModelStatus>,
+}
+
+/// Starts the Whisper thread and the worker thread; `repaint` wakes the
+/// window when something changed.
+pub fn start(
+    settings: Settings,
+    hotkeys: Receiver<HotkeyEvent>,
+    repaint: impl Fn() + Send + Clone + 'static,
+) -> std::io::Result<Channels> {
+    let (model_tx, model) = crossbeam_channel::unbounded();
+    let (speech_tx, speech_rx) = crossbeam_channel::unbounded::<Speech>();
+    let (heard_tx, heard_rx) = crossbeam_channel::unbounded();
+    let (service_tx, service) = crossbeam_channel::unbounded();
+
+    let wake = repaint.clone();
+    let model_id = settings.model;
+    thread::Builder::new()
+        .name("whisper".into())
+        .spawn(move || {
+            let notify = |status: ModelStatus| {
+                let _ = model_tx.send(status);
+                wake();
+            };
+            let engine = prepare_engine(model_id, &notify);
+            for speech in speech_rx {
+                let heard = match &engine {
+                    Some(engine) => {
+                        TranscribeSpeech { engine }.execute(&speech, &SttOptions::default())
+                    }
+                    None => Err(SttError::ModelNotLoaded),
+                };
+                if heard_tx.send(heard).is_err() {
+                    break;
+                }
+            }
+        })?;
+
+    thread::Builder::new()
+        .name("dictation".into())
+        .spawn(move || {
+            let mut service = DictationService::new(ports(), settings, announcements(), service_tx);
+            run(&mut service, &hotkeys, &heard_rx, &speech_tx, &repaint);
+        })?;
+
+    Ok(Channels { service, model })
+}
+
+/// Downloads the model if needed, then loads it; `None` if either failed.
+fn prepare_engine(
+    model: domain::settings::ModelId,
+    notify: &dyn Fn(ModelStatus),
+) -> Option<WhisperStt> {
+    let Some(store) = HttpModelStore::in_data_dir() else {
+        notify(ModelStatus::Failed("dossier de données introuvable".into()));
+        return None;
+    };
+    // Whole percents only: the window has no use for more.
+    let shown = Cell::new(-1_i32);
+    let progress = |p: f32| {
+        let percent = (p * 100.0) as i32;
+        if percent != shown.replace(percent) {
+            notify(ModelStatus::Downloading(p));
+        }
+    };
+    let store: &dyn ModelStore = &store;
+    let path = match (PrepareModel { store }).execute(model, &progress) {
+        Ok(path) => path,
+        Err(e) => {
+            notify(ModelStatus::Failed(e.to_string()));
+            return None;
+        }
+    };
+    notify(ModelStatus::Loading);
+    match WhisperStt::load(&path) {
+        Ok(engine) => {
+            log::info!("modèle chargé : {}", path.display());
+            notify(ModelStatus::Ready);
+            Some(engine)
+        }
+        Err(e) => {
+            notify(ModelStatus::Failed(e.to_string()));
+            None
+        }
+    }
+}
+
+/// The concrete adapters. Speech synthesis, selection and sounds come with
+/// milestone 6.
+fn ports() -> Ports {
+    let keyboard: Box<dyn application::ports::KeyboardOutput> = match EnigoKeyboard::new() {
+        Ok(keyboard) => Box::new(keyboard),
+        Err(e) => {
+            log::error!("frappe simulée indisponible : {e}");
+            Box::new(NoKeyboard {
+                reason: e.to_string(),
+            })
+        }
+    };
+    Ports {
+        recorder: Box::new(CpalRecorder::new()),
+        detector: Box::new(EnergyDetector),
+        keyboard,
+        voice: Box::new(NoVoice),
+        selection: Box::new(NoSelection),
+        cues: Box::new(NoCues),
+    }
+}
+
+fn announcements() -> Announcements {
+    Announcements {
+        text_mode: "Mode texte".into(),
+        spreadsheet_mode: "Mode tableur".into(),
+    }
+}
+
+/// The worker's loop: hotkeys in, speech out to Whisper, transcripts back.
+fn run(
+    service: &mut DictationService,
+    hotkeys: &Receiver<HotkeyEvent>,
+    heard: &Receiver<Result<Heard, SttError>>,
+    speech: &Sender<Speech>,
+    repaint: &dyn Fn(),
+) {
+    loop {
+        select! {
+            recv(hotkeys) -> event => {
+                let Ok(event) = event else { break };
+                service.hotkey(event);
+                if let Some(captured) = service.take_speech() {
+                    if speech.send(captured).is_err() {
+                        break;
+                    }
+                }
+            }
+            recv(heard) -> result => {
+                let Ok(result) = result else { break };
+                service.transcribed(result);
+            }
+        }
+        repaint();
+    }
+    log::info!("fin du thread de dictée");
+}

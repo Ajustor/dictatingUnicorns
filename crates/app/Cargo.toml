@@ -11,7 +11,11 @@ name = "dictating-unicorns"
 path = "src/main.rs"
 
 [dependencies]
+domain.workspace = true
+application.workspace = true
+infrastructure.workspace = true
 presentation.workspace = true
+crossbeam-channel.workspace = true
 eframe.workspace = true
 egui.workspace = true
 unicorns-ui.workspace = true

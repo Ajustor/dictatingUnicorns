@@ -7,6 +7,23 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+application.workspace = true
+domain.workspace = true
+crossbeam-channel.workspace = true
+log.workspace = true
+whisper-rs.workspace = true
+cpal.workspace = true
+rubato.workspace = true
+audioadapter-buffers.workspace = true
+enigo.workspace = true
+global-hotkey.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+dirs-next.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
