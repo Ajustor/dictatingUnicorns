@@ -92,6 +92,7 @@ jobs:
       # Which glibc the Linux binary asks for: it must stay at 2.35 or below.
       - name: Check glibc requirement (Linux)
         if: matrix.container
+        shell: bash
         run: |
           set -euo pipefail
           need=$(objdump -T target/release/${{ matrix.binary }} | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
