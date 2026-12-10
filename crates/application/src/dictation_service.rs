@@ -48,6 +48,18 @@ pub struct Ports {
     pub cues: Box<dyn SoundCue>,
 }
 
+/// What the windows ask of the service, through the worker's channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Settings saved by `UpdateSettings`.
+    ApplySettings(Settings),
+    SwitchMode(DictationMode),
+    /// The preview bubble's text, maybe edited.
+    ConfirmPreview(String),
+    DiscardPreview,
+    ReadBack,
+}
+
 /// What the UI is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceEvent {
@@ -280,6 +292,17 @@ impl DictationService {
         .execute(mode);
         if let Err(error) = said {
             self.emit(ServiceEvent::Failed(error.into()));
+        }
+    }
+
+    /// Carries out what a window asked.
+    pub fn request(&mut self, request: Request) {
+        match request {
+            Request::ApplySettings(settings) => self.apply_settings(settings),
+            Request::SwitchMode(mode) => self.switch_mode(mode),
+            Request::ConfirmPreview(text) => self.confirm_preview(&text),
+            Request::DiscardPreview => self.discard_preview(),
+            Request::ReadBack => self.read_back(),
         }
     }
 
@@ -1060,6 +1083,22 @@ mod tests {
         rig.dictate();
         rig.service.read_back();
         assert_eq!(rig.said.all(), vec!["Bonjour.".to_string()]);
+    }
+
+    #[test]
+    fn requests_from_the_windows_reach_the_service() {
+        let mut rig = Rig::new(Settings::default(), &[]);
+        rig.service
+            .request(Request::SwitchMode(DictationMode::Spreadsheet));
+        assert_eq!(rig.service.mode(), DictationMode::Spreadsheet);
+        rig.service.request(Request::ApplySettings(Settings {
+            microphone: Some("Casque USB".into()),
+            ..Settings::default()
+        }));
+        assert_eq!(
+            rig.microphones.all(),
+            vec![None, Some("Casque USB".to_string())]
+        );
     }
 
     #[test]

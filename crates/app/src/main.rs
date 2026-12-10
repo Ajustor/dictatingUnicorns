@@ -4,13 +4,14 @@
 
 mod dictation;
 
-use application::dictation_service::ServiceEvent;
+use application::dictation_service::{Request, ServiceEvent};
 use application::ports::{HotkeyAction, HotkeyBinding, HotkeySource, SettingsRepository};
 use domain::session::SessionState;
 use domain::settings::{Hotkey, Settings};
 use infrastructure::hotkeys::global_hotkeys::GlobalHotkeys;
 use infrastructure::settings::toml_settings::TomlSettings;
 use presentation::i18n;
+use presentation::intent::UiIntent;
 use presentation::status::{hotkey_label, ModelStatus, Status};
 
 /// The suite's unicorn, holding a microphone.
@@ -161,7 +162,13 @@ fn register_hotkeys(
 impl eframe::App for DictatingUnicorns {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
-        presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
+        let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
+        if let (Some(intent), Some(channels)) = (intent, &self.channels) {
+            let request = match intent {
+                UiIntent::SwitchMode(mode) => Request::SwitchMode(mode),
+            };
+            let _ = channels.requests.send(request);
+        }
     }
 }
 

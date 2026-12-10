@@ -1,0 +1,9 @@
+//! What the views ask for: the app turns these into requests to the
+//! dictation thread or into window changes.
+
+use domain::mode::DictationMode;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiIntent {
+    SwitchMode(DictationMode),
+}

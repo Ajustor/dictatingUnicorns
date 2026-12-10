@@ -87,6 +87,14 @@ pub fn mode_line(status: &Status) -> String {
     }
 }
 
+/// The button that switches the mode: its text and the mode it picks.
+pub fn switch_button(mode: DictationMode) -> (&'static str, DictationMode) {
+    match mode {
+        DictationMode::Text => ("Passer en mode tableur", DictationMode::Spreadsheet),
+        DictationMode::Spreadsheet => ("Passer en mode texte", DictationMode::Text),
+    }
+}
+
 /// The icon and the sentence that sum up `status`.
 pub fn headline(status: &Status) -> (&'static str, String) {
     use egui_phosphor::regular as icon;
@@ -252,6 +260,18 @@ mod tests {
     #[case(DictationMode::Spreadsheet, "Mode tableur")]
     fn modes_have_a_name(#[case] mode: DictationMode, #[case] label: &str) {
         assert_eq!(mode_label(mode), label);
+    }
+
+    #[test]
+    fn the_switch_button_names_the_other_mode() {
+        assert_eq!(
+            switch_button(DictationMode::Text),
+            ("Passer en mode tableur", DictationMode::Spreadsheet)
+        );
+        assert_eq!(
+            switch_button(DictationMode::Spreadsheet),
+            ("Passer en mode texte", DictationMode::Text)
+        );
     }
 
     #[test]

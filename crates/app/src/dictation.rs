@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::thread;
 use std::time::Duration;
 
-use application::dictation_service::{DictationService, Ports, ServiceEvent};
+use application::dictation_service::{DictationService, Ports, Request, ServiceEvent};
 use application::errors::SttError;
 use application::ports::{HotkeyEvent, ModelStore, SttOptions};
 use application::use_cases::prepare_model::PrepareModel;
@@ -24,10 +24,11 @@ use infrastructure::vad::energy::EnergyDetector;
 use infrastructure::vad::silero::SileroVad;
 use presentation::status::ModelStatus;
 
-/// What the window hears from the threads.
+/// What the window hears from the threads, and how it asks them.
 pub struct Channels {
     pub service: Receiver<ServiceEvent>,
     pub model: Receiver<ModelStatus>,
+    pub requests: Sender<Request>,
 }
 
 /// Starts the Whisper thread and the worker thread; `repaint` wakes the
@@ -41,6 +42,7 @@ pub fn start(
     let (speech_tx, speech_rx) = crossbeam_channel::unbounded::<Speech>();
     let (heard_tx, heard_rx) = crossbeam_channel::unbounded();
     let (service_tx, service) = crossbeam_channel::unbounded();
+    let (requests, requests_rx) = crossbeam_channel::unbounded();
 
     let wake = repaint.clone();
     let model_id = settings.model;
@@ -81,10 +83,19 @@ pub fn start(
         .name("dictation".into())
         .spawn(move || {
             let mut service = DictationService::new(ports(), settings, announcements(), service_tx);
-            run(&mut service, &hotkeys, &heard_rx, &speech_tx, &repaint);
+            let inputs = Inputs {
+                hotkeys,
+                requests: requests_rx,
+                heard: heard_rx,
+            };
+            run(&mut service, &inputs, &speech_tx, &repaint);
         })?;
 
-    Ok(Channels { service, model })
+    Ok(Channels {
+        service,
+        model,
+        requests,
+    })
 }
 
 /// Downloads the model if needed, then loads it; `None` if either failed.
@@ -165,12 +176,19 @@ fn announcements() -> Announcements {
 /// How often the worker drains the microphone while listening.
 const TICK: Duration = Duration::from_millis(100);
 
-/// The worker's loop: hotkeys in, speech out to Whisper, transcripts back,
-/// and every 100 ms the sentences ended by a pause.
+/// What the worker listens to.
+struct Inputs {
+    hotkeys: Receiver<HotkeyEvent>,
+    requests: Receiver<Request>,
+    heard: Receiver<Result<Heard, SttError>>,
+}
+
+/// The worker's loop: hotkeys and window requests in, speech out to
+/// Whisper, transcripts back, and every 100 ms the sentences ended by a
+/// pause.
 fn run(
     service: &mut DictationService,
-    hotkeys: &Receiver<HotkeyEvent>,
-    heard: &Receiver<Result<Heard, SttError>>,
+    inputs: &Inputs,
     speech: &Sender<Speech>,
     repaint: &dyn Fn(),
 ) {
@@ -178,11 +196,15 @@ fn run(
     loop {
         let mut changed = true;
         select! {
-            recv(hotkeys) -> event => {
+            recv(inputs.hotkeys) -> event => {
                 let Ok(event) = event else { break };
                 service.hotkey(event);
             }
-            recv(heard) -> result => {
+            recv(inputs.requests) -> request => {
+                let Ok(request) = request else { break };
+                service.request(request);
+            }
+            recv(inputs.heard) -> result => {
                 let Ok(result) = result else { break };
                 service.transcribed(result);
             }
