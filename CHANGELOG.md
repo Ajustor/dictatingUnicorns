@@ -3,7 +3,7 @@
 Les versions suivent [Semantic Versioning](https://semver.org/lang/fr/) ; ce
 fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-10
 
 ### Ajouté
 
