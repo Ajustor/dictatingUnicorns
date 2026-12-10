@@ -1,0 +1,27 @@
+[package]
+name = "app"
+description = "dictatingUnicorns: free, offline voice dictation. Composition root."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "dictating-unicorns"
+path = "src/main.rs"
+
+[dependencies]
+presentation.workspace = true
+eframe.workspace = true
+egui.workspace = true
+unicorns-ui.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+
+[build-dependencies]
+# Embeds assets/icon.ico in the Windows executable (see build.rs).
+winresource = "0.1"
+
+[lints]
+workspace = true

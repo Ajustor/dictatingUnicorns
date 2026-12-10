@@ -1,0 +1,6 @@
+//! The views of dictatingUnicorns, drawn with egui and unicorns-ui.
+//!
+//! A view holds no logic: it reads a view model and returns intents.
+
+pub mod i18n;
+pub mod main_window;

@@ -1,0 +1,35 @@
+//! The main window: the suite's title bar over an empty page.
+
+use crate::i18n;
+
+/// Height of the title bar, in points.
+const TITLE_BAR_HEIGHT: f32 = 36.0;
+
+/// Draw the whole window for this frame, `icon` at the title bar's left.
+pub fn show(ctx: &egui::Context, icon: Option<&egui::TextureHandle>) {
+    let palette = unicorns_ui::Palette::of_ctx(ctx, ctx.theme());
+
+    egui::TopBottomPanel::top("title_bar")
+        .exact_height(TITLE_BAR_HEIGHT)
+        .frame(egui::Frame::NONE)
+        .show_separator_line(false)
+        .show(ctx, |ui| {
+            unicorns_ui::TitleBar::new(&palette)
+                .icon(icon)
+                .height(TITLE_BAR_HEIGHT)
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(i18n::APP_NAME)
+                            .strong()
+                            .color(palette.chrome_text),
+                    );
+                });
+        });
+
+    egui::CentralPanel::default().show(ctx, |ui| {
+        unicorns_ui::kit::empty_state(ui, egui_phosphor::regular::MICROPHONE, i18n::EMPTY_WINDOW);
+    });
+
+    // Last, so the edges are sensed over everything else.
+    unicorns_ui::window::resize_edges(ctx);
+}

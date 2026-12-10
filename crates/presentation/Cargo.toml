@@ -1,0 +1,15 @@
+[package]
+name = "presentation"
+description = "Views of dictatingUnicorns, drawn with egui and unicorns-ui."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+egui.workspace = true
+unicorns-ui.workspace = true
+egui-phosphor.workspace = true
+
+[lints]
+workspace = true

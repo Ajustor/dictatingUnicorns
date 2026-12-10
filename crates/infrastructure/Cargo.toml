@@ -1,0 +1,12 @@
+[package]
+name = "infrastructure"
+description = "Adapters of dictatingUnicorns: one implementation of an application port per technology."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

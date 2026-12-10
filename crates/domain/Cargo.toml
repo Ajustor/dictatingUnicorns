@@ -1,0 +1,12 @@
+[package]
+name = "domain"
+description = "Business types and pure rules of dictatingUnicorns. Depends on std and thiserror only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

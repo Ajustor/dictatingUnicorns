@@ -1,0 +1,12 @@
+[package]
+name = "application"
+description = "Use cases and ports (traits) of dictatingUnicorns. Depends on the domain only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
