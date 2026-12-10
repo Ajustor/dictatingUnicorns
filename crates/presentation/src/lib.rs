@@ -3,6 +3,7 @@
 //! A view holds no logic: it reads a view model and returns intents.
 
 pub mod i18n;
+pub mod indicator;
 pub mod intent;
 pub mod main_window;
 pub mod status;

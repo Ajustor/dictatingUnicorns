@@ -64,6 +64,25 @@ impl CpalRecorder {
     }
 }
 
+/// The microphone's level, readable from any thread: the listening
+/// indicator's meter.
+#[derive(Clone)]
+pub struct Meter(Arc<AtomicU32>);
+
+impl Meter {
+    /// The current level, 0 to 1.
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
+impl CpalRecorder {
+    /// A handle on the level, kept by the window.
+    pub fn meter(&self) -> Meter {
+        Meter(Arc::clone(&self.level))
+    }
+}
+
 impl Default for CpalRecorder {
     fn default() -> Self {
         Self::new()

@@ -15,7 +15,7 @@ use application::use_cases::switch_mode::Announcements;
 use application::use_cases::transcribe::{Heard, TranscribeSpeech};
 use crossbeam_channel::{select, Receiver, Sender};
 use domain::settings::Settings;
-use infrastructure::audio::cpal_recorder::CpalRecorder;
+use infrastructure::audio::cpal_recorder::{CpalRecorder, Meter};
 use infrastructure::models::http_model_store::HttpModelStore;
 use infrastructure::output::enigo_keyboard::EnigoKeyboard;
 use infrastructure::placeholders::{NoCues, NoKeyboard, NoSelection, NoVoice};
@@ -29,6 +29,8 @@ pub struct Channels {
     pub service: Receiver<ServiceEvent>,
     pub model: Receiver<ModelStatus>,
     pub requests: Sender<Request>,
+    /// The microphone's level, for the listening indicator.
+    pub meter: Meter,
 }
 
 /// Starts the Whisper thread and the worker thread; `repaint` wakes the
@@ -43,6 +45,8 @@ pub fn start(
     let (heard_tx, heard_rx) = crossbeam_channel::unbounded();
     let (service_tx, service) = crossbeam_channel::unbounded();
     let (requests, requests_rx) = crossbeam_channel::unbounded();
+    let recorder = CpalRecorder::new();
+    let meter = recorder.meter();
 
     let wake = repaint.clone();
     let model_id = settings.model;
@@ -82,7 +86,8 @@ pub fn start(
     thread::Builder::new()
         .name("dictation".into())
         .spawn(move || {
-            let mut service = DictationService::new(ports(), settings, announcements(), service_tx);
+            let mut service =
+                DictationService::new(ports(recorder), settings, announcements(), service_tx);
             let inputs = Inputs {
                 hotkeys,
                 requests: requests_rx,
@@ -95,6 +100,7 @@ pub fn start(
         service,
         model,
         requests,
+        meter,
     })
 }
 
@@ -139,7 +145,7 @@ fn prepare_engine(
 
 /// The concrete adapters. Speech synthesis, selection and sounds come with
 /// milestone 6.
-fn ports() -> Ports {
+fn ports(recorder: CpalRecorder) -> Ports {
     let keyboard: Box<dyn application::ports::KeyboardOutput> = match EnigoKeyboard::new() {
         Ok(keyboard) => Box::new(keyboard),
         Err(e) => {
@@ -157,7 +163,7 @@ fn ports() -> Ports {
         }
     };
     Ports {
-        recorder: Box::new(CpalRecorder::new()),
+        recorder: Box::new(recorder),
         detector,
         keyboard,
         voice: Box::new(NoVoice),

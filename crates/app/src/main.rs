@@ -163,6 +163,11 @@ impl eframe::App for DictatingUnicorns {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
         let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
+        let level = self
+            .channels
+            .as_ref()
+            .map_or(0.0, |channels| channels.meter.level());
+        presentation::indicator::show(ctx, self.status.session, level);
         if let (Some(intent), Some(channels)) = (intent, &self.channels) {
             let request = match intent {
                 UiIntent::SwitchMode(mode) => Request::SwitchMode(mode),
