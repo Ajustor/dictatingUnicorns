@@ -1,0 +1,18 @@
+---
+source: crates/domain/tests/corpus.rs
+expression: "render(DictationMode::Spreadsheet, SPREADSHEET)"
+---
+Dupont, cellule suivante, Marie, cellule suivante, douze virgule cinq, ligne suivante.
+  => [Type("Dupont"), Key(Tab), Type("Marie"), Key(Tab), Type("12,5"), Key(Enter)]
+Quatre-vingt-dix-neuf euros cinquante cellule suivante 1 200 cellule suivante trois mars
+  => [Type("99 euros 50"), Key(Tab), Type("1200"), Key(Tab), Type("03/03")]
+soixante et onze virgule zéro huit suivant mille deux cent trente-quatre valider
+  => [Type("71,08"), Key(Tab), Type("1234"), Key(Enter)]
+Remonter. Remonter.
+  => [Key(Up), Key(Up)]
+cellule précédente efface ça vingt
+  => [Combo(Shift, Tab), Type("20")]
+12 rue des Lilas à la ligne 75001 Paris
+  => [Type("12 rue des Lilas"), Combo(Alt, Enter), Type("75001 Paris")]
+Mode texte.
+  => [SetMode(Text)]

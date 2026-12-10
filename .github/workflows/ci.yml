@@ -52,5 +52,24 @@ jobs:
       - name: Dependency rule
         run: bash scripts/check-architecture.sh
 
-  # The domain coverage gate (cargo llvm-cov, at least 90 %) arrives with the
-  # domain's code in milestone 2: on an empty crate it would mean nothing.
+  coverage:
+    name: Domain coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      # The brief asks for more than 90 % of the domain's lines. Never lower
+      # it to get a change through.
+      - name: Coverage
+        run: cargo llvm-cov -p domain --fail-under-lines 90 --summary-only

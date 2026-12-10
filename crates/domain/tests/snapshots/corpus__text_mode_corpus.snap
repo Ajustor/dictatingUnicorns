@@ -1,0 +1,24 @@
+---
+source: crates/domain/tests/corpus.rs
+expression: "render(DictationMode::Text, TEXT)"
+---
+Bonjour Madame, je vous écris au sujet de la facture du trois mars.
+  => [Type("Bonjour Madame, je vous écris au sujet de la facture du trois mars.")]
+Bonjour virgule je vous écris point à la ligne Cordialement
+  => [Type("Bonjour, je vous écris."), Key(Enter), Type("Cordialement")]
+Est-ce que tu viens demain point d'interrogation
+  => [Type("Est-ce que tu viens demain\u{a0}?")]
+J'ai acheté 12 pommes et deux kilos de poires.
+  => [Type("J'ai acheté 12 pommes et deux kilos de poires.")]
+Il faut faire le point sur le projet.
+  => [Type("Il faut faire le point sur le projet.")]
+Rendez-vous au point de rencontre.
+  => [Type("Rendez-vous au point de rencontre.")]
+Cellule suivante.
+  => [Key(Tab)]
+Efface ça.
+  => []
+Mode tableur.
+  => [SetMode(Spreadsheet)]
+Sous-titres réalisés par la communauté d'Amara.org
+  => [Type("Sous-titres réalisés par la communauté d'Amara.org")]
