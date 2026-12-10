@@ -4,7 +4,7 @@
 # dev-dependencies such as rstest are free).
 #
 #   domain          -> thiserror
-#   application     -> domain, crossbeam-channel
+#   application     -> domain, crossbeam-channel, thiserror
 #   infrastructure  -> application, domain + any external crate
 #   presentation    -> application, domain + egui, egui-phosphor, unicorns-ui
 #   app             -> anything (composition root)
@@ -71,7 +71,7 @@ deny() {
 }
 
 check domain thiserror
-check application domain crossbeam-channel
+check application domain crossbeam-channel thiserror
 check presentation application domain egui egui-phosphor unicorns-ui
 deny infrastructure presentation app
 

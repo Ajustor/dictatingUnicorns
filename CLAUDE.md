@@ -9,7 +9,7 @@ avant de travailler.
 - Rust, workspace Cargo en clean architecture : crates `domain`, `application`,
   `infrastructure`, `presentation`, `app` (composition root).
 - `domain` ne dépend que de std et `thiserror`. `application` ne dépend que de
-  `domain` (+ `crossbeam-channel`). Aucune crate externe métier hors
+  `domain` (+ `crossbeam-channel`, et `thiserror` pour les erreurs des ports). Aucune crate externe métier hors
   `infrastructure`. Vérifié par `bash scripts/check-architecture.sh`.
 - Interface avec `unicorns-ui` (git https://github.com/Ajustor/unicorns-ui, tag
   v0.2.2) et eframe/egui 0.31, comme Coding Unicorns.

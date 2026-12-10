@@ -11,6 +11,7 @@ rust-version = "1.89"
 # milestone adds its own (whisper-rs, cpal, enigo…), with
 # the version checked at that time.
 [workspace.dependencies]
+domain = { path = "crates/domain" }
 presentation = { path = "crates/presentation" }
 eframe = "0.31"
 egui = "0.31"
@@ -20,6 +21,7 @@ unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.2.2" }
 egui-phosphor = "0.9"
 anyhow = "1"
 thiserror = "2"
+crossbeam-channel = "0.5"
 rstest = "0.29"
 insta = "1.49"
 log = "0.4"

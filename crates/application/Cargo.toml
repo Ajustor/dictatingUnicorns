@@ -6,7 +6,19 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# In-memory fakes of every port, for the tests of the other crates.
+fakes = []
+
 [dependencies]
+domain.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+# The integration tests use the fakes.
+application = { path = ".", features = ["fakes"] }
 
 [lints]
 workspace = true

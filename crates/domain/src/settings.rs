@@ -1,7 +1,9 @@
-//! Settings the domain validates. The rest of the settings come with the
-//! milestones that use them.
+//! The settings, validated by the domain.
 
 use thiserror::Error;
+
+use crate::command::CellLineBreak;
+use crate::mode::{DictationMode, TriggerMode};
 
 /// A key that can start a dictation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,11 +106,145 @@ impl Default for Hotkey {
     }
 }
 
+/// The Whisper model used for transcription.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ModelId {
+    /// For older computers: faster, less accurate.
+    Base,
+    /// The default (about 470 MB).
+    #[default]
+    Small,
+    /// More accurate, quantized q5.
+    LargeV3TurboQ5,
+}
+
+/// The text size of the windows, in percent.
+pub const TEXT_SCALES: std::ops::RangeInclusive<u16> = 100..=175;
+
+/// Why settings were refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum InvalidSettings {
+    #[error("la taille du texte doit aller de 100 à 175 %")]
+    TextScale,
+    #[error("« {0} » ne peut pas servir de séparateur décimal")]
+    DecimalSeparator(char),
+    #[error("la dictée et la lecture de la sélection ont le même raccourci")]
+    SameHotkeys,
+}
+
+/// Everything the user can set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub trigger: TriggerMode,
+    /// Starts and stops a dictation.
+    pub dictation_hotkey: Hotkey,
+    /// Reads the selection of the active app aloud, if set.
+    pub read_selection_hotkey: Option<Hotkey>,
+    pub default_mode: DictationMode,
+    /// Show the transcript before typing it.
+    pub preview: bool,
+    pub decimal_separator: char,
+    pub cell_line_break: CellLineBreak,
+    pub model: ModelId,
+    /// A short sound at the start and end of listening.
+    pub sound_feedback: bool,
+    /// In percent, see [`TEXT_SCALES`].
+    pub text_scale: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            trigger: TriggerMode::Hold,
+            dictation_hotkey: Hotkey::default(),
+            read_selection_hotkey: None,
+            default_mode: DictationMode::Text,
+            preview: false,
+            decimal_separator: ',',
+            cell_line_break: CellLineBreak::AltEnter,
+            model: ModelId::Small,
+            sound_feedback: true,
+            text_scale: 100,
+        }
+    }
+}
+
+impl Settings {
+    /// Checks the rules the types alone do not hold.
+    pub fn validate(&self) -> Result<(), InvalidSettings> {
+        if !TEXT_SCALES.contains(&self.text_scale) {
+            return Err(InvalidSettings::TextScale);
+        }
+        if self.decimal_separator != ',' && self.decimal_separator != '.' {
+            return Err(InvalidSettings::DecimalSeparator(self.decimal_separator));
+        }
+        if self.read_selection_hotkey == Some(self.dictation_hotkey) {
+            return Err(InvalidSettings::SameHotkeys);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rstest::rstest;
     use HotkeyKey::*;
+
+    #[test]
+    fn default_settings_are_valid() {
+        let settings = Settings::default();
+        assert_eq!(settings.validate(), Ok(()));
+        assert_eq!(settings.model, ModelId::Small);
+        assert_eq!(settings.decimal_separator, ',');
+    }
+
+    #[rstest]
+    #[case(99, Err(InvalidSettings::TextScale))]
+    #[case(100, Ok(()))]
+    #[case(175, Ok(()))]
+    #[case(176, Err(InvalidSettings::TextScale))]
+    fn text_scale_goes_from_100_to_175(
+        #[case] text_scale: u16,
+        #[case] expected: Result<(), InvalidSettings>,
+    ) {
+        let settings = Settings {
+            text_scale,
+            ..Settings::default()
+        };
+        assert_eq!(settings.validate(), expected);
+    }
+
+    #[rstest]
+    #[case(',', Ok(()))]
+    #[case('.', Ok(()))]
+    #[case(';', Err(InvalidSettings::DecimalSeparator(';')))]
+    fn decimal_separator_is_a_comma_or_a_point(
+        #[case] decimal_separator: char,
+        #[case] expected: Result<(), InvalidSettings>,
+    ) {
+        let settings = Settings {
+            decimal_separator,
+            ..Settings::default()
+        };
+        assert_eq!(settings.validate(), expected);
+    }
+
+    #[test]
+    fn the_two_hotkeys_must_differ() {
+        let same = Settings {
+            read_selection_hotkey: Some(Hotkey::default()),
+            ..Settings::default()
+        };
+        assert_eq!(same.validate(), Err(InvalidSettings::SameHotkeys));
+        let other = Settings {
+            read_selection_hotkey: Some(
+                Hotkey::new(Function(10), HotkeyModifiers::NONE).expect("valid hotkey"),
+            ),
+            ..Settings::default()
+        };
+        assert_eq!(other.validate(), Ok(()));
+    }
 
     const CTRL: HotkeyModifiers = HotkeyModifiers {
         primary: true,
