@@ -248,6 +248,16 @@ impl DictatingUnicorns {
                     Ok(()) => settings.switch_mode_hotkey.map(|k| hotkey_label(&k, macos)),
                     Err(_) => None,
                 };
+                // Saved anyway: these two keys are not needed to dictate.
+                let refused: Vec<String> = [
+                    ("changer de mode", &saved.mode_key),
+                    ("lire la sélection", &saved.read_key),
+                ]
+                .into_iter()
+                .filter_map(|(what, result)| {
+                    result.as_ref().err().map(|e| format!("pour {what}, {e}"))
+                })
+                .collect();
                 ctx.set_zoom_factor(zoom(&settings));
                 self.updates.set_policy(settings.update_policy);
                 self.ask(Request::ApplySettings(settings.clone()));
@@ -255,35 +265,17 @@ impl DictatingUnicorns {
                 if let Some(form) = &mut self.settings_form {
                     form.saved_as(settings);
                 }
-                "Enregistré.".to_string()
+                if refused.is_empty() {
+                    "Enregistré.".to_string()
+                } else {
+                    format!("Enregistré, mais {}.", refused.join(" ; "))
+                }
             }
             Err(e) => format!("Pas enregistré : {e}"),
         };
         if let Some(form) = &mut self.settings_form {
             form.message = Some(message);
         }
-    }
-
-    /// The hotkeys, as the settings window sums them up.
-    fn keys(&self) -> String {
-        let mode = self
-            .status
-            .switch_hotkey
-            .as_deref()
-            .map_or_else(String::new, |key| format!(" · changer de mode : {key}"));
-        let read = self
-            .settings
-            .read_selection_hotkey
-            .map_or_else(String::new, |key| {
-                format!(
-                    " · lire la sélection : {}",
-                    hotkey_label(&key, cfg!(target_os = "macos"))
-                )
-            });
-        format!(
-            "Dicter : {}{mode}{read} (touches modifiables dans settings.toml)",
-            self.status.hotkey
-        )
     }
 
     /// The floating bubble, while dictating and a moment after.
@@ -452,11 +444,10 @@ impl eframe::App for DictatingUnicorns {
             self.close_main(ctx);
         }
         self.show_bubble(ctx, level);
-        let keys = self.keys();
         let from_settings = self
             .settings_form
             .as_mut()
-            .and_then(|form| presentation::settings_window::show(ctx, form, &keys));
+            .and_then(|form| presentation::settings_window::show(ctx, form));
         for intent in [intent, from_settings].into_iter().flatten() {
             self.handle(ctx, intent);
         }

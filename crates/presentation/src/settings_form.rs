@@ -1,7 +1,9 @@
 //! The settings window's state and rules, without egui: what the cards
 //! offer and what changed.
 
-use domain::settings::{ModelId, Settings};
+use domain::settings::{Hotkey, HotkeyKey, HotkeyModifiers, ModelId, Settings};
+
+use crate::status::hotkey_label;
 
 /// A microphone the user can pick: its label and the name saved for it
 /// (`None`: the system's default one).
@@ -43,6 +45,25 @@ pub const MODELS: [(ModelId, &str, &str); 3] = [
     (ModelId::LargeV3TurboQ5, "Précis", "large-v3-turbo, 570 Mo"),
 ];
 
+/// A hotkey the settings window edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeySlot {
+    Dictate,
+    SwitchMode,
+    ReadSelection,
+}
+
+impl HotkeySlot {
+    /// What the key is for, after « sert déjà ».
+    fn purpose(self) -> &'static str {
+        match self {
+            HotkeySlot::Dictate => "à dicter",
+            HotkeySlot::SwitchMode => "à changer de mode",
+            HotkeySlot::ReadSelection => "à lire la sélection",
+        }
+    }
+}
+
 /// The settings window while open.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsForm {
@@ -53,6 +74,10 @@ pub struct SettingsForm {
     pub microphones: Vec<MicChoice>,
     /// Said under the buttons: saved, or why not.
     pub message: Option<String>,
+    /// The hotkey waiting for the user to press one.
+    pub capturing: Option<HotkeySlot>,
+    /// Why the key pressed was refused.
+    pub hotkey_error: Option<String>,
 }
 
 impl SettingsForm {
@@ -62,6 +87,73 @@ impl SettingsForm {
             draft: saved.clone(),
             saved,
             message: None,
+            capturing: None,
+            hotkey_error: None,
+        }
+    }
+
+    /// Waits for the user to press the new key of `slot`.
+    pub fn capture(&mut self, slot: HotkeySlot) {
+        self.capturing = Some(slot);
+        self.hotkey_error = None;
+    }
+
+    pub fn cancel_capture(&mut self) {
+        self.capturing = None;
+        self.hotkey_error = None;
+    }
+
+    /// A key pressed while capturing: the new hotkey, unless it types text
+    /// or another action has it (then the capture goes on).
+    pub fn pressed(&mut self, key: HotkeyKey, modifiers: HotkeyModifiers) {
+        let Some(slot) = self.capturing else {
+            return;
+        };
+        let hotkey = match Hotkey::new(key, modifiers) {
+            Ok(hotkey) => hotkey,
+            Err(error) => {
+                self.hotkey_error = Some(error.to_string());
+                return;
+            }
+        };
+        let taken = [
+            HotkeySlot::Dictate,
+            HotkeySlot::SwitchMode,
+            HotkeySlot::ReadSelection,
+        ]
+        .into_iter()
+        .find(|other| *other != slot && self.hotkey(*other) == Some(hotkey));
+        if let Some(other) = taken {
+            self.hotkey_error = Some(format!(
+                "{} sert déjà {}",
+                hotkey_label(&hotkey, cfg!(target_os = "macos")),
+                other.purpose()
+            ));
+            return;
+        }
+        match slot {
+            HotkeySlot::Dictate => self.draft.dictation_hotkey = hotkey,
+            HotkeySlot::SwitchMode => self.draft.switch_mode_hotkey = Some(hotkey),
+            HotkeySlot::ReadSelection => self.draft.read_selection_hotkey = Some(hotkey),
+        }
+        self.cancel_capture();
+    }
+
+    /// Turns `slot` off; dictation always keeps a key.
+    pub fn clear(&mut self, slot: HotkeySlot) {
+        match slot {
+            HotkeySlot::Dictate => {}
+            HotkeySlot::SwitchMode => self.draft.switch_mode_hotkey = None,
+            HotkeySlot::ReadSelection => self.draft.read_selection_hotkey = None,
+        }
+    }
+
+    /// The key of `slot` in the draft.
+    pub fn hotkey(&self, slot: HotkeySlot) -> Option<Hotkey> {
+        match slot {
+            HotkeySlot::Dictate => Some(self.draft.dictation_hotkey),
+            HotkeySlot::SwitchMode => self.draft.switch_mode_hotkey,
+            HotkeySlot::ReadSelection => self.draft.read_selection_hotkey,
         }
     }
 
@@ -129,6 +221,135 @@ mod tests {
         let draft = form.draft.clone();
         form.saved_as(draft);
         assert!(!form.is_changed());
+    }
+
+    fn hotkey(key: HotkeyKey, primary: bool, alt: bool, shift: bool) -> Hotkey {
+        Hotkey::new(
+            key,
+            HotkeyModifiers {
+                primary,
+                alt,
+                shift,
+            },
+        )
+        .expect("valid hotkey")
+    }
+
+    fn ctrl_shift() -> HotkeyModifiers {
+        HotkeyModifiers {
+            primary: true,
+            alt: false,
+            shift: true,
+        }
+    }
+
+    #[test]
+    fn a_pressed_shortcut_becomes_the_dictation_key() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::Dictate);
+        assert_eq!(form.capturing, Some(HotkeySlot::Dictate));
+        form.pressed(HotkeyKey::Letter('d'), ctrl_shift());
+        assert_eq!(
+            form.draft.dictation_hotkey,
+            hotkey(HotkeyKey::Letter('d'), true, false, true)
+        );
+        assert_eq!(form.capturing, None);
+        assert_eq!(form.hotkey_error, None);
+    }
+
+    #[test]
+    fn each_slot_gets_its_own_key() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::SwitchMode);
+        form.pressed(HotkeyKey::Function(7), HotkeyModifiers::NONE);
+        form.capture(HotkeySlot::ReadSelection);
+        form.pressed(HotkeyKey::Function(6), HotkeyModifiers::NONE);
+        assert_eq!(
+            form.draft.switch_mode_hotkey,
+            Some(hotkey(HotkeyKey::Function(7), false, false, false))
+        );
+        assert_eq!(
+            form.draft.read_selection_hotkey,
+            Some(hotkey(HotkeyKey::Function(6), false, false, false))
+        );
+        assert_eq!(form.draft.dictation_hotkey, Hotkey::default());
+    }
+
+    #[test]
+    fn a_key_that_types_text_is_refused_and_the_capture_goes_on() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::Dictate);
+        form.pressed(HotkeyKey::Letter('d'), HotkeyModifiers::NONE);
+        assert_eq!(form.draft.dictation_hotkey, Hotkey::default());
+        assert_eq!(form.capturing, Some(HotkeySlot::Dictate));
+        assert!(form
+            .hotkey_error
+            .as_deref()
+            .is_some_and(|e| e.contains("tape du texte")));
+    }
+
+    #[test]
+    fn a_key_used_by_another_action_is_refused() {
+        // F8 switches the mode by default.
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::Dictate);
+        form.pressed(HotkeyKey::Function(8), HotkeyModifiers::NONE);
+        assert_eq!(form.draft.dictation_hotkey, Hotkey::default());
+        assert_eq!(form.capturing, Some(HotkeySlot::Dictate));
+        assert_eq!(
+            form.hotkey_error.as_deref(),
+            Some("F8 sert déjà à changer de mode")
+        );
+    }
+
+    #[test]
+    fn pressing_the_same_key_again_keeps_it() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::Dictate);
+        form.pressed(HotkeyKey::Function(9), HotkeyModifiers::NONE);
+        assert_eq!(form.capturing, None);
+        assert!(!form.is_changed());
+    }
+
+    #[test]
+    fn a_capture_can_be_cancelled() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.capture(HotkeySlot::Dictate);
+        form.pressed(HotkeyKey::Letter('d'), HotkeyModifiers::NONE);
+        form.cancel_capture();
+        assert_eq!(form.capturing, None);
+        assert_eq!(form.hotkey_error, None);
+        assert!(!form.is_changed());
+    }
+
+    #[test]
+    fn a_key_pressed_without_a_capture_changes_nothing() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.pressed(HotkeyKey::Function(2), HotkeyModifiers::NONE);
+        assert!(!form.is_changed());
+    }
+
+    #[test]
+    fn only_the_optional_keys_can_be_turned_off() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.clear(HotkeySlot::ReadSelection);
+        form.clear(HotkeySlot::SwitchMode);
+        form.clear(HotkeySlot::Dictate);
+        assert_eq!(form.draft.read_selection_hotkey, None);
+        assert_eq!(form.draft.switch_mode_hotkey, None);
+        assert_eq!(form.draft.dictation_hotkey, Hotkey::default());
+    }
+
+    #[test]
+    fn a_turned_off_key_is_free_for_another_action() {
+        let mut form = SettingsForm::new(Settings::default(), &plugged());
+        form.clear(HotkeySlot::SwitchMode);
+        form.capture(HotkeySlot::Dictate);
+        form.pressed(HotkeyKey::Function(8), HotkeyModifiers::NONE);
+        assert_eq!(
+            form.draft.dictation_hotkey,
+            hotkey(HotkeyKey::Function(8), false, false, false)
+        );
     }
 
     #[test]

@@ -5,14 +5,15 @@ use domain::action::SpreadsheetApp;
 use domain::mode::{DictationMode, TriggerMode};
 use domain::update::UpdatePolicy;
 
+use crate::hotkey_capture::{read_press, Press};
 use crate::intent::UiIntent;
-use crate::settings_form::{SettingsForm, MODELS, TEXT_SCALES};
+use crate::settings_form::{HotkeySlot, SettingsForm, MODELS, TEXT_SCALES};
+use crate::status::hotkey_label;
 
 const SIZE: egui::Vec2 = egui::vec2(520.0, 640.0);
 
-/// Draws the window; `keys` sums up the hotkeys (« F9 · F8 pour changer de
-/// mode »), set in settings.toml for now.
-pub fn show(ctx: &egui::Context, form: &mut SettingsForm, keys: &str) -> Option<UiIntent> {
+/// Draws the window.
+pub fn show(ctx: &egui::Context, form: &mut SettingsForm) -> Option<UiIntent> {
     let builder = egui::ViewportBuilder::default()
         .with_title("Réglages — dictatingUnicorns")
         .with_inner_size(SIZE)
@@ -24,22 +25,79 @@ pub fn show(ctx: &egui::Context, form: &mut SettingsForm, keys: &str) -> Option<
             if ctx.input(|i| i.viewport().close_requested()) {
                 return Some(UiIntent::CloseSettings);
             }
+            capture_hotkey(ctx, form);
             // The buttons stay in sight, under the cards that scroll.
             let intent = egui::TopBottomPanel::bottom("settings_buttons")
                 .show(ctx, |ui| buttons(ui, form))
                 .inner;
             egui::CentralPanel::default().show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| cards(ui, form, keys));
+                egui::ScrollArea::vertical().show(ui, |ui| cards(ui, form));
             });
             intent
         },
     )
 }
 
-fn cards(ui: &mut egui::Ui, form: &mut SettingsForm, keys: &str) {
+/// While a hotkey is awaited, the keys pressed are for it alone: Espace or
+/// Entrée must not press a button.
+fn capture_hotkey(ctx: &egui::Context, form: &mut SettingsForm) {
+    if form.capturing.is_none() {
+        return;
+    }
+    let press = ctx.input_mut(|i| {
+        let press = read_press(&i.events);
+        i.events.clear();
+        press
+    });
+    match press {
+        Some(Press::Cancel) => form.cancel_capture(),
+        Some(Press::Key(key, modifiers)) => form.pressed(key, modifiers),
+        None => {}
+    }
+}
+
+/// One hotkey: what it does, its key (a click awaits a new one), and
+/// « Aucun » to turn it off when it may be.
+fn hotkey_row(ui: &mut egui::Ui, form: &mut SettingsForm, slot: HotkeySlot, what: &str) {
+    let capturing = form.capturing == Some(slot);
+    ui.horizontal(|ui| {
+        ui.label(what);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let optional = slot != HotkeySlot::Dictate;
+            if optional && !capturing && form.hotkey(slot).is_some() && ui.button("Aucun").clicked()
+            {
+                form.clear(slot);
+            }
+            let text = if capturing {
+                "Appuyez sur les touches… (Échap : annuler)".to_string()
+            } else {
+                form.hotkey(slot).map_or_else(
+                    || "Aucun".to_string(),
+                    |key| hotkey_label(&key, cfg!(target_os = "macos")),
+                )
+            };
+            let button = ui
+                .add(egui::Button::new(text).selected(capturing))
+                .on_hover_text("Cliquez, puis appuyez sur le raccourci voulu");
+            if button.clicked() {
+                if capturing {
+                    form.cancel_capture();
+                } else {
+                    form.capture(slot);
+                }
+            }
+        });
+    });
+    if capturing {
+        if let Some(error) = &form.hotkey_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    }
+}
+
+fn cards(ui: &mut egui::Ui, form: &mut SettingsForm) {
     use egui_phosphor::regular as icon;
     use unicorns_ui::kit;
-    let draft = &mut form.draft;
 
     kit::card(
         ui,
@@ -50,7 +108,7 @@ fn cards(ui: &mut egui::Ui, form: &mut SettingsForm, keys: &str) {
             let chosen = form
                 .microphones
                 .iter()
-                .position(|c| c.name == draft.microphone)
+                .position(|c| c.name == form.draft.microphone)
                 .unwrap_or(0);
             let label = form
                 .microphones
@@ -61,16 +119,29 @@ fn cards(ui: &mut egui::Ui, form: &mut SettingsForm, keys: &str) {
                 .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for choice in &form.microphones {
-                        let selected = choice.name == draft.microphone;
+                        let selected = choice.name == form.draft.microphone;
                         if ui.selectable_label(selected, &choice.label).clicked() {
-                            draft.microphone = choice.name.clone();
+                            form.draft.microphone = choice.name.clone();
                         }
                     }
                 });
         },
     );
 
-    kit::card(ui, icon::KEYBOARD, "Dictée", Some(keys), |ui| {
+    kit::card(
+        ui,
+        icon::KEYBOARD,
+        "Raccourcis",
+        Some("Ils marchent partout, même quand une autre app est au premier plan."),
+        |ui| {
+            hotkey_row(ui, form, HotkeySlot::Dictate, "Dicter");
+            hotkey_row(ui, form, HotkeySlot::SwitchMode, "Changer de mode");
+            hotkey_row(ui, form, HotkeySlot::ReadSelection, "Lire la sélection");
+        },
+    );
+
+    let draft = &mut form.draft;
+    kit::card(ui, icon::MICROPHONE_STAGE, "Dictée", None, |ui| {
         let options = [("", "Maintenir la touche"), ("", "Appuyer, puis réappuyer")];
         let chosen = match draft.trigger {
             TriggerMode::Hold => 0,

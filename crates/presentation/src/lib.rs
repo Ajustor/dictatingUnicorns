@@ -4,6 +4,7 @@
 
 pub mod bubble;
 pub mod dashboard;
+pub mod hotkey_capture;
 pub mod i18n;
 pub mod intent;
 pub mod main_window;

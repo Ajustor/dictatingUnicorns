@@ -5,6 +5,15 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+### Ajouté
+
+- Raccourcis personnalisables dans les réglages : cliquer sur la touche de
+  « Dicter », « Changer de mode » ou « Lire la sélection », puis appuyer sur
+  la combinaison voulue (Échap pour annuler, « Aucun » pour couper les deux
+  derniers). Une touche qui tape du texte seule, ou déjà prise par une autre
+  action, est refusée avec la raison ; une touche prise par une autre app
+  est signalée à l'enregistrement.
+
 ## [0.2.0] - 2026-12-11
 
 ### Corrigé
