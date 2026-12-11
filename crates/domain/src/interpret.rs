@@ -3,6 +3,7 @@
 use crate::action::{Action, Key, Modifier};
 use crate::cell::read_jump;
 use crate::command::{CellLineBreak, CommandGrammar, Punctuation, VoiceCommand};
+use crate::formula::{formula, opens_formula};
 use crate::history::DictationHistory;
 use crate::mode::DictationMode;
 use crate::numbers::read_number;
@@ -54,6 +55,16 @@ pub fn interpret(
                 i += jump.words;
                 continue;
             }
+            // « égal … » opening a cell: a formula, up to the next command.
+            if out.buffer.is_empty() && opens_formula(&tokens[i]) {
+                let end = (i + 1..tokens.len())
+                    .find(|&k| ends_formula(&tokens[k..], grammar))
+                    .unwrap_or(tokens.len());
+                let said = formula(&tokens[i..end], grammar.decimal_separator());
+                out.keys(&[Action::Type(said)]);
+                i = end;
+                continue;
+            }
         }
         let command = grammar
             .match_at(rest)
@@ -80,6 +91,15 @@ pub fn interpret(
         }
     }
     out.finish()
+}
+
+/// Whether `tokens` start with what ends a formula: a command other than
+/// punctuation, or a jump to a cell.
+fn ends_formula(tokens: &[Token], grammar: &CommandGrammar) -> bool {
+    let command = grammar
+        .match_at(tokens)
+        .is_some_and(|(command, _)| !matches!(command, VoiceCommand::Punctuation(_)));
+    command || read_jump(tokens).is_some()
 }
 
 /// Whether `command` is understood inside a sentence (rule 2): in text mode,
@@ -665,6 +685,72 @@ mod tests {
             actions,
             vec![Action::GoToCell(SpreadsheetApp::Calc, "B12".into())]
         );
+    }
+
+    // --- Formules ---------------------------------------------------------
+
+    #[rstest]
+    // As Whisper writes them, « égal » already turned into « = ».
+    #[case("= somme de A1 à A5.", "=SOMME(A1:A5)")]
+    #[case("= B2 + C2.", "=B2+C2")]
+    #[case("= moyenne de C3 à C10", "=MOYENNE(C3:C10)")]
+    #[case("= B 4 x 2", "=B4*2")]
+    #[case("=C5-D5.", "=C5-D5")]
+    #[case("Égale maximum de A2 à A20.", "=MAX(A2:A20)")]
+    #[case("=SOMME(A1:A5).", "=SOMME(A1:A5)")]
+    // As said, word by word.
+    #[case("égal somme de A1 à A5", "=SOMME(A1:A5)")]
+    #[case("égal B2 plus C2", "=B2+C2")]
+    #[case("égal C5 moins D5", "=C5-D5")]
+    #[case("égal B4 fois deux", "=B4*2")]
+    #[case("égal D2 divisé par E2", "=D2/E2")]
+    #[case("égal D2 multiplié par 1,5", "=D2*1,5")]
+    #[case("égal minimum de B1 à B9", "=MIN(B1:B9)")]
+    #[case("égal nombre de A1 à A9", "=NB(A1:A9)")]
+    #[case("égal somme de A1 à A5 divisé par 2", "=SOMME(A1:A5)/2")]
+    #[case("égal somme de A1 et C1", "=SOMME(A1;C1)")]
+    fn a_formula_is_typed_as_the_spreadsheet_reads_it(#[case] said: &str, #[case] formula: &str) {
+        assert_eq!(run(said, Spreadsheet), vec![typed(formula)]);
+    }
+
+    #[test]
+    fn a_command_ends_the_formula() {
+        assert_eq!(
+            run("égal B2 plus C2 cellule suivante quarante", Spreadsheet),
+            vec![typed("=B2+C2"), key(Key::Tab), typed("40")]
+        );
+    }
+
+    #[test]
+    fn a_formula_can_start_in_the_next_cell() {
+        assert_eq!(
+            run("douze cellule suivante égal B2 fois deux", Spreadsheet),
+            vec![typed("12"), key(Key::Tab), typed("=B2*2")]
+        );
+    }
+
+    #[rstest]
+    #[case("=")]
+    #[case("égal")]
+    #[case("égal somme")]
+    #[case("= ) ) ( ,")]
+    #[case("égal à à A")]
+    #[case("égal 12,")]
+    #[case("égal ÷ × 3,")]
+    #[case("=SOMME((((")]
+    fn odd_formulas_never_panic_nor_type_empty_text(#[case] said: &str) {
+        for action in run(said, Spreadsheet) {
+            assert_ne!(action, typed(""), "{said:?}");
+        }
+    }
+
+    #[rstest]
+    #[case("Égal à lui-même.", Text)]
+    #[case("Le total égal quarante.", Spreadsheet)]
+    fn egal_inside_a_value_is_a_word(#[case] said: &str, #[case] mode: DictationMode) {
+        assert!(!run(said, mode)
+            .iter()
+            .any(|a| matches!(a, Type(t) if t.starts_with('='))));
     }
 
     // --- Entrées dégénérées ----------------------------------------------

@@ -136,6 +136,7 @@ Le cœur du domaine est une fonction pure : `interpret(transcript, mode, grammar
 6. « efface ça » n'efface que ce que dictatingUnicorns a tapé dans la session, jamais au-delà.
 7. Le domaine ne connaît ni Ctrl ni Cmd : il émet `Modifier::Primary`, que l'adapter traduit selon l'OS.
 8. Une référence de cellule a une à trois lettres puis un numéro de ligne : Whisper l'écrit d'un bloc (« B12 »), séparée (« B 12 », « B-12 ») ou avec la ligne en lettres (« C douze ») ; toutes donnent `B12`. Elle n'est lue qu'en mode tableur, après une des phrases ci-dessus.
+9. Formules, en mode tableur : un énoncé (ou ce qui suit une commande de déplacement) qui commence par « égal » ou par « = » est une formule, jusqu'à la commande suivante. Whisper en écrit souvent déjà une partie (« = B2 + C2 », « =C5-D5 ») : les symboles sont gardés, les mots lus — « plus », « moins », « fois », « multiplié par », « divisé par », « sur » ; « à » entre deux cellules donne une plage, « et » sépare les arguments ; « somme », « moyenne », « minimum », « maximum », « nombre », « produit », « arrondi » donnent les fonctions françaises (`SOMME`, `MOYENNE`, `MIN`, `MAX`, `NB`, `PRODUIT`, `ARRONDI`) — et les espaces retirés : « égal somme de A1 à A5 divisé par 2 » → `=SOMME(A1:A5)/2`. Les parenthèses ouvertes sont toujours refermées.
 
 ## Ports et adapters
 

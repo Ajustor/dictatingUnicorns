@@ -7,6 +7,7 @@
 pub mod action;
 mod cell;
 pub mod command;
+mod formula;
 pub mod hallucination;
 pub mod history;
 pub mod interpret;
