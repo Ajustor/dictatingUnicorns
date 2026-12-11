@@ -10,4 +10,6 @@ pub enum UiIntent {
     OpenSettings,
     SaveSettings(Settings),
     CloseSettings,
+    /// A past dictation's Relire button.
+    ReadAloud(String),
 }

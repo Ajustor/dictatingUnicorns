@@ -58,6 +58,8 @@ pub enum Request {
     ConfirmPreview(String),
     DiscardPreview,
     ReadBack,
+    /// A past dictation's Relire button: this text, aloud.
+    ReadAloud(String),
 }
 
 /// What the UI is told.
@@ -306,6 +308,11 @@ impl DictationService {
             Request::ConfirmPreview(text) => self.confirm_preview(&text),
             Request::DiscardPreview => self.discard_preview(),
             Request::ReadBack => self.read_back(),
+            Request::ReadAloud(text) => {
+                if let Err(error) = self.ports.voice.speak(&text) {
+                    self.emit(ServiceEvent::Failed(error.into()));
+                }
+            }
         }
     }
 
@@ -1119,6 +1126,14 @@ mod tests {
             rig.events(),
             vec![ServiceEvent::ModeChanged(DictationMode::Spreadsheet)]
         );
+    }
+
+    #[test]
+    fn a_past_dictation_is_read_aloud() {
+        let mut rig = Rig::new(Settings::default(), &[]);
+        rig.service
+            .request(Request::ReadAloud("Bonjour Claire.".into()));
+        assert_eq!(rig.said.all(), vec!["Bonjour Claire.".to_string()]);
     }
 
     #[test]

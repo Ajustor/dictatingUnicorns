@@ -6,6 +6,7 @@ pub mod bubble;
 pub mod i18n;
 pub mod intent;
 pub mod main_window;
+pub mod recent;
 pub mod settings_form;
 pub mod settings_window;
 pub mod status;

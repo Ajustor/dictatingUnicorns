@@ -14,6 +14,8 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   des pauses, les phrases tapées (« efface ça » les retire aussi de la
   bulle), le niveau du micro et le mode. Elle reste trois secondes après
   la dictée pour relire la dernière phrase.
+- Dernières dictées dans la fenêtre principale, avec Relire (à voix haute)
+  et Copier. Gardées en mémoire seulement : effacées à la fermeture.
 
 ## [0.1.1] - 2026-12-10
 

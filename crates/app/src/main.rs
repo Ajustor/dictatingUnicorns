@@ -45,6 +45,8 @@ struct DictatingUnicorns {
     update_news: crossbeam_channel::Receiver<presentation::update_news::UpdateNews>,
     /// What the current dictation typed, for the floating bubble.
     bubble: presentation::bubble::Bubble,
+    /// The last dictations, for the main window.
+    recent: presentation::recent::Recent,
 }
 
 impl DictatingUnicorns {
@@ -110,6 +112,7 @@ impl DictatingUnicorns {
             updates,
             update_news,
             bubble: presentation::bubble::Bubble::new(),
+            recent: presentation::recent::Recent::new(),
         }
     }
 
@@ -167,6 +170,7 @@ impl DictatingUnicorns {
             }
             UiIntent::CloseSettings => self.settings_form = None,
             UiIntent::SaveSettings(settings) => self.save(ctx, settings),
+            UiIntent::ReadAloud(text) => self.ask(Request::ReadAloud(text)),
         }
     }
 
@@ -273,12 +277,16 @@ impl DictatingUnicorns {
                 ServiceEvent::State(state) => {
                     if state == SessionState::Listening {
                         self.status.notice = None;
+                        self.recent.started(self.status.mode, now);
                     }
                     log::debug!("session : {state:?}");
                     self.status.session = state;
                     self.bubble.state_changed(state, now);
                 }
-                ServiceEvent::Typed(actions) => self.bubble.typed(&actions, now),
+                ServiceEvent::Typed(actions) => {
+                    self.bubble.typed(&actions, now);
+                    self.recent.typed(&actions);
+                }
                 ServiceEvent::NothingHeard => {
                     self.status.notice = Some("Rien entendu.".into());
                 }
@@ -370,7 +378,13 @@ impl eframe::App for DictatingUnicorns {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
         self.tray(ctx);
-        let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &self.status);
+        let intent = presentation::main_window::show(
+            ctx,
+            self.icon.as_ref(),
+            &self.status,
+            &self.recent,
+            std::time::Instant::now(),
+        );
         let level = self
             .channels
             .as_ref()

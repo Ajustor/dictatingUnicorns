@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use domain::action::{Action, Key};
+use domain::action::Action;
 use domain::session::SessionState;
 
 /// How long the bubble stays once the dictation is over.
@@ -66,16 +66,12 @@ impl Bubble {
     /// « efface ça » erases from it.
     pub fn typed(&mut self, actions: &[Action], now: Instant) {
         for action in actions {
-            match action {
-                Action::Type(text) => self.text.push_str(text),
-                Action::Key(Key::Enter) => self.text.push_str(" ↵ "),
-                Action::Key(Key::Tab) => self.text.push_str(" → "),
-                Action::Backspace(count) => {
-                    for _ in 0..*count {
-                        self.text.pop();
-                    }
+            if let Action::Backspace(count) = action {
+                for _ in 0..*count {
+                    self.text.pop();
                 }
-                _ => {}
+            } else if let Some(text) = crate::recent::shown(action) {
+                self.text.push_str(text);
             }
         }
         // Typed after the release (no sentence by sentence): seen too.
@@ -302,6 +298,7 @@ fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::action::Key;
     use rstest::rstest;
 
     fn typed(bubble: &mut Bubble, text: &str, now: Instant) {
