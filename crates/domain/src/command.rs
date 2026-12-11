@@ -2,6 +2,7 @@
 
 use thiserror::Error;
 
+use crate::action::SpreadsheetApp;
 use crate::mode::DictationMode;
 use crate::text::{tokenize, Token};
 
@@ -95,6 +96,7 @@ pub struct CommandGrammar {
     phrases: Vec<Phrase>,
     decimal_separator: char,
     cell_line_break: CellLineBreak,
+    spreadsheet: SpreadsheetApp,
 }
 
 impl CommandGrammar {
@@ -141,6 +143,7 @@ impl CommandGrammar {
             phrases,
             decimal_separator: ',',
             cell_line_break: CellLineBreak::default(),
+            spreadsheet: SpreadsheetApp::default(),
         }
     }
 
@@ -187,6 +190,18 @@ impl CommandGrammar {
             cell_line_break: keys,
             ..self
         }
+    }
+
+    /// The same grammar for this spreadsheet (how to reach a cell).
+    pub fn with_spreadsheet(self, spreadsheet: SpreadsheetApp) -> Self {
+        Self {
+            spreadsheet,
+            ..self
+        }
+    }
+
+    pub fn spreadsheet(&self) -> SpreadsheetApp {
+        self.spreadsheet
     }
 
     pub fn decimal_separator(&self) -> char {

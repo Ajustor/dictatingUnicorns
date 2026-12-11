@@ -3,6 +3,7 @@
 use crate::update::UpdatePolicy;
 use thiserror::Error;
 
+use crate::action::SpreadsheetApp;
 use crate::command::CellLineBreak;
 use crate::mode::{DictationMode, TriggerMode};
 
@@ -151,6 +152,8 @@ pub struct Settings {
     pub preview: bool,
     pub decimal_separator: char,
     pub cell_line_break: CellLineBreak,
+    /// How a cell is reached by voice (« cellule B12 »).
+    pub spreadsheet: SpreadsheetApp,
     pub model: ModelId,
     /// A short sound at the start and end of listening.
     pub sound_feedback: bool,
@@ -171,6 +174,7 @@ impl Default for Settings {
             preview: false,
             decimal_separator: ',',
             cell_line_break: CellLineBreak::AltEnter,
+            spreadsheet: SpreadsheetApp::Excel,
             model: ModelId::Small,
             sound_feedback: true,
             text_scale: 100,
@@ -254,6 +258,11 @@ mod tests {
 
     fn f8() -> Hotkey {
         Hotkey::new(Function(8), HotkeyModifiers::NONE).expect("valid hotkey")
+    }
+
+    #[test]
+    fn excel_is_the_spreadsheet_by_default() {
+        assert_eq!(Settings::default().spreadsheet, SpreadsheetApp::Excel);
     }
 
     #[test]

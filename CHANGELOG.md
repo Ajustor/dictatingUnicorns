@@ -15,6 +15,9 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Ajouté
 
+- Aller à une cellule en la nommant, en mode tableur : « cellule B12 »,
+  « va en D4 ». Le tableur se choisit dans les réglages (Excel,
+  LibreOffice Calc ou Google Sheets), chacun ayant ses touches.
 - Icône dans la barre système : ouvrir l'app, passer en mode texte ou
   tableur, réglages, quitter. Fermer la fenêtre la range dans la barre
   système : la dictée reste disponible ; « Quitter » arrête l'app.

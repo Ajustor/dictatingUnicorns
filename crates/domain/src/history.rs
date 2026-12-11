@@ -47,7 +47,9 @@ impl DictationHistory {
                 }
                 // The cursor moved, or the target app changed the text: what
                 // was typed before is no longer right behind the cursor.
-                Action::Key(_) | Action::Combo(..) => self.erasable.clear(),
+                Action::Key(_) | Action::Combo(..) | Action::GoToCell(..) => {
+                    self.erasable.clear();
+                }
                 Action::Speak(_) | Action::SetMode(_) => {}
             }
         }
@@ -57,7 +59,7 @@ impl DictationHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{Key, Modifier};
+    use crate::action::{Key, Modifier, SpreadsheetApp};
     use crate::mode::DictationMode;
     use rstest::rstest;
 
@@ -107,6 +109,7 @@ mod tests {
     #[case::arrow(Action::Key(Key::Up))]
     #[case::undo(Action::Combo(Modifier::Primary, Key::Z))]
     #[case::erase_word(Action::Combo(Modifier::Word, Key::Backspace))]
+    #[case::go_to(Action::GoToCell(SpreadsheetApp::Excel, "B12".into()))]
     fn moving_the_cursor_forgets_what_can_be_erased(#[case] action: Action) {
         let mut h = typed(&["12,5"]);
         h.apply(&[action]);

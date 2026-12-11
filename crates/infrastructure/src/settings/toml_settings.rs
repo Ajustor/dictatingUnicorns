@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use application::errors::SettingsError;
 use application::ports::SettingsRepository;
+use domain::action::SpreadsheetApp;
 use domain::command::CellLineBreak;
 use domain::mode::{DictationMode, TriggerMode};
 use domain::settings::{Hotkey, HotkeyKey, HotkeyModifiers, ModelId, Settings};
@@ -83,6 +84,8 @@ struct SettingsFile {
     decimal_separator: String,
     /// "alt-enter" or "primary-enter".
     cell_line_break: String,
+    /// "excel", "calc" or "google-sheets".
+    spreadsheet: String,
     /// "base", "small" or "large-v3-turbo-q5".
     model: String,
     sound_feedback: bool,
@@ -127,6 +130,12 @@ impl From<&Settings> for SettingsFile {
             cell_line_break: match settings.cell_line_break {
                 CellLineBreak::AltEnter => "alt-enter",
                 CellLineBreak::PrimaryEnter => "primary-enter",
+            }
+            .into(),
+            spreadsheet: match settings.spreadsheet {
+                SpreadsheetApp::Excel => "excel",
+                SpreadsheetApp::Calc => "calc",
+                SpreadsheetApp::GoogleSheets => "google-sheets",
             }
             .into(),
             model: match settings.model {
@@ -189,6 +198,12 @@ impl SettingsFile {
                 "alt-enter" => CellLineBreak::AltEnter,
                 "primary-enter" => CellLineBreak::PrimaryEnter,
                 other => return Err(wrong("cell_line_break", other)),
+            },
+            spreadsheet: match self.spreadsheet.as_str() {
+                "excel" => SpreadsheetApp::Excel,
+                "calc" => SpreadsheetApp::Calc,
+                "google-sheets" => SpreadsheetApp::GoogleSheets,
+                other => return Err(wrong("spreadsheet", other)),
             },
             model: match self.model.as_str() {
                 "base" => ModelId::Base,
@@ -364,6 +379,7 @@ mod tests {
             preview: true,
             decimal_separator: '.',
             cell_line_break: CellLineBreak::PrimaryEnter,
+            spreadsheet: SpreadsheetApp::GoogleSheets,
             model: ModelId::LargeV3TurboQ5,
             sound_feedback: false,
             text_scale: 150,
@@ -382,6 +398,13 @@ mod tests {
         };
         store(&dir).save(&settings).expect("saved");
         assert_eq!(store(&dir).load(), Ok(settings));
+    }
+
+    #[test]
+    fn the_spreadsheet_is_written_by_name() {
+        let settings = load_text("spreadsheet = \"calc\"\n").expect("loads");
+        assert_eq!(settings.spreadsheet, SpreadsheetApp::Calc);
+        assert!(load_text("spreadsheet = \"numbers\"\n").is_err());
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! never the other way round.
 
 pub mod action;
+mod cell;
 pub mod command;
 pub mod hallucination;
 pub mod history;

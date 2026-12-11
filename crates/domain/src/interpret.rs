@@ -1,6 +1,7 @@
 //! From what the engine heard to what to type: the heart of the domain.
 
 use crate::action::{Action, Key, Modifier};
+use crate::cell::read_jump;
 use crate::command::{CellLineBreak, CommandGrammar, Punctuation, VoiceCommand};
 use crate::history::DictationHistory;
 use crate::mode::DictationMode;
@@ -47,6 +48,13 @@ pub fn interpret(
     let mut i = 0;
     while i < tokens.len() {
         let rest = &tokens[i..];
+        if mode == DictationMode::Spreadsheet {
+            if let Some(jump) = read_jump(rest) {
+                out.go_to(jump.reference);
+                i += jump.words;
+                continue;
+            }
+        }
         let command = grammar
             .match_at(rest)
             .filter(|(command, _)| allowed_inside(*command, mode))
@@ -241,6 +249,12 @@ impl<'a> Output<'a> {
         }
     }
 
+    /// « cellule B12 »: there, with the keys of the configured spreadsheet.
+    fn go_to(&mut self, reference: String) {
+        let spreadsheet = self.grammar.spreadsheet();
+        self.keys(&[Action::GoToCell(spreadsheet, reference)]);
+    }
+
     fn keys(&mut self, actions: &[Action]) {
         self.flush();
         self.actions.extend_from_slice(actions);
@@ -331,7 +345,7 @@ fn trim_end(text: &mut String, drop: impl Fn(char) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{Key, Modifier};
+    use crate::action::{Key, Modifier, SpreadsheetApp};
     use crate::command::CellLineBreak;
     use rstest::rstest;
     use Action::{Backspace, Combo, SetMode, Speak, Type};
@@ -588,6 +602,69 @@ mod tests {
             &DictationHistory::new(),
         );
         assert_eq!(actions, vec![typed("12.5")]);
+    }
+
+    // --- Aller à une cellule ----------------------------------------------
+
+    fn go_to(reference: &str) -> Action {
+        Action::GoToCell(SpreadsheetApp::default(), reference.into())
+    }
+
+    #[rstest]
+    #[case("Cellule B12.", "B12")]
+    #[case("cellule b12", "B12")]
+    #[case("Va en D4.", "D4")]
+    #[case("Va à la cellule A1.", "A1")]
+    #[case("Aller en AB27", "AB27")]
+    #[case("Allez en C3.", "C3")]
+    #[case("Atteindre E5", "E5")]
+    // Whisper sometimes writes the column apart, or the row in words.
+    #[case("Cellule B 12.", "B12")]
+    #[case("Va en C douze.", "C12")]
+    #[case("Cellule B-12", "B12")]
+    fn a_cell_is_reached_by_its_reference(#[case] said: &str, #[case] reference: &str) {
+        assert_eq!(run(said, Spreadsheet), vec![go_to(reference)]);
+    }
+
+    #[test]
+    fn a_value_can_follow_the_jump() {
+        assert_eq!(
+            run("cellule B12 quarante", Spreadsheet),
+            vec![go_to("B12"), typed("40")]
+        );
+    }
+
+    #[test]
+    fn the_next_cell_is_still_the_next_cell() {
+        assert_eq!(run("cellule suivante", Spreadsheet), vec![key(Key::Tab)]);
+    }
+
+    #[rstest]
+    // Only in spreadsheet mode: in a text, these are words.
+    #[case("Cellule B12.", Text)]
+    #[case("Va en D4.", Text)]
+    // Not a reference: a column has at most three letters.
+    #[case("Va en vacances.", Spreadsheet)]
+    #[case("Cellule ABCD4.", Spreadsheet)]
+    fn other_words_are_not_a_jump(#[case] said: &str, #[case] mode: DictationMode) {
+        assert!(!run(said, mode)
+            .iter()
+            .any(|a| matches!(a, Action::GoToCell(..))));
+    }
+
+    #[test]
+    fn the_jump_uses_the_configured_spreadsheet() {
+        let calc = CommandGrammar::french().with_spreadsheet(SpreadsheetApp::Calc);
+        let actions = interpret(
+            &Transcript::french("cellule B12"),
+            Spreadsheet,
+            &calc,
+            &DictationHistory::new(),
+        );
+        assert_eq!(
+            actions,
+            vec![Action::GoToCell(SpreadsheetApp::Calc, "B12".into())]
+        );
     }
 
     // --- Entrées dégénérées ----------------------------------------------

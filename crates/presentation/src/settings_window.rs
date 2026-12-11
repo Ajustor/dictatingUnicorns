@@ -1,6 +1,7 @@
 //! The settings window: one card per subject, drawn with unicorns-ui. It
 //! edits the form's draft and returns what the user asked for; the app saves.
 
+use domain::action::SpreadsheetApp;
 use domain::mode::{DictationMode, TriggerMode};
 use domain::update::UpdatePolicy;
 
@@ -96,6 +97,31 @@ fn cards(ui: &mut egui::Ui, form: &mut SettingsForm, keys: &str) {
             match kit::segmented(ui, &options, chosen) {
                 Some(0) => draft.default_mode = DictationMode::Text,
                 Some(_) => draft.default_mode = DictationMode::Spreadsheet,
+                None => {}
+            }
+        },
+    );
+
+    kit::card(
+        ui,
+        icon::GRID_FOUR,
+        "Tableur",
+        Some("Pour aller à une cellule en la nommant : « cellule B12 »."),
+        |ui| {
+            let options = [
+                ("", "Excel"),
+                ("", "LibreOffice Calc"),
+                ("", "Google Sheets"),
+            ];
+            let chosen = match draft.spreadsheet {
+                SpreadsheetApp::Excel => 0,
+                SpreadsheetApp::Calc => 1,
+                SpreadsheetApp::GoogleSheets => 2,
+            };
+            match kit::segmented(ui, &options, chosen) {
+                Some(0) => draft.spreadsheet = SpreadsheetApp::Excel,
+                Some(1) => draft.spreadsheet = SpreadsheetApp::Calc,
+                Some(_) => draft.spreadsheet = SpreadsheetApp::GoogleSheets,
                 None => {}
             }
         },

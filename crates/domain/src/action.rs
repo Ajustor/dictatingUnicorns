@@ -30,6 +30,18 @@ pub enum Modifier {
     Word,
 }
 
+/// The spreadsheet dictated into: each one reaches a cell by its own keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SpreadsheetApp {
+    /// F5 (« Atteindre »): Ctrl+G is bold in a French Excel.
+    #[default]
+    Excel,
+    /// Ctrl+Maj+F5, to the Name Box (LibreOffice Calc).
+    Calc,
+    /// Ctrl+G (« Accéder à la plage »), Cmd+G under macOS.
+    GoogleSheets,
+}
+
 /// One thing to carry out, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -43,4 +55,6 @@ pub enum Action {
     Speak(String),
     /// Switch to this dictation mode (announced by the application).
     SetMode(DictationMode),
+    /// Select this cell (« B12 ») with the keys of this spreadsheet.
+    GoToCell(SpreadsheetApp, String),
 }

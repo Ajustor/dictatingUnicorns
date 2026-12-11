@@ -118,10 +118,13 @@ mod tests {
             .collect();
         let stt = WhisperStt::load(Path::new(&model)).expect("model loads");
         let clip = AudioClip::new(samples);
+        // A prompt to try, e.g. a vocabulary: DICTATING_UNICORNS_PROMPT.
+        let options = SttOptions {
+            previous: std::env::var("DICTATING_UNICORNS_PROMPT").ok(),
+            ..SttOptions::default()
+        };
         let started = std::time::Instant::now();
-        let transcript = stt
-            .transcribe(&clip, &SttOptions::default())
-            .expect("transcribes");
+        let transcript = stt.transcribe(&clip, &options).expect("transcribes");
         println!("première : {:?}", started.elapsed());
         let started = std::time::Instant::now();
         stt.transcribe(&clip, &SttOptions::default())

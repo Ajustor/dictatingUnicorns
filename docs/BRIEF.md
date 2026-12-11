@@ -124,6 +124,7 @@ Le cœur du domaine est une fonction pure : `interpret(transcript, mode, grammar
 | « annule » | `Undo` | Ctrl+Z / Cmd+Z |
 | « relis » | `ReadBack` | Lecture vocale du dernier segment |
 | « mode tableur », « mode texte » | `SwitchMode` | Changement de mode, annoncé à voix haute |
+| « cellule B12 », « va en B12 », « va à la cellule B12 », « atteindre B12 » | `GoToCell` (mode tableur) | Ouvre la zone « atteindre » du tableur choisi dans les réglages, y tape la référence, puis Entrée : F5 pour Excel (Ctrl+G y met en gras en français), Ctrl+Maj+F5 pour LibreOffice Calc, Ctrl+G (Cmd+G) pour Google Sheets |
 
 **Règles**
 
@@ -134,6 +135,7 @@ Le cœur du domaine est une fonction pure : `interpret(transcript, mode, grammar
 5. Le séparateur décimal suit la locale configurée (`,` par défaut en français).
 6. « efface ça » n'efface que ce que dictatingUnicorns a tapé dans la session, jamais au-delà.
 7. Le domaine ne connaît ni Ctrl ni Cmd : il émet `Modifier::Primary`, que l'adapter traduit selon l'OS.
+8. Une référence de cellule a une à trois lettres puis un numéro de ligne : Whisper l'écrit d'un bloc (« B12 »), séparée (« B 12 », « B-12 ») ou avec la ligne en lettres (« C douze ») ; toutes donnent `B12`. Elle n'est lue qu'en mode tableur, après une des phrases ci-dessus.
 
 ## Ports et adapters
 

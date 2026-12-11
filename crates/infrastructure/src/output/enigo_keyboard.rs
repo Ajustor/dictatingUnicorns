@@ -2,8 +2,9 @@
 
 use application::errors::OutputError;
 use application::ports::KeyboardOutput;
-use domain::action::{Action, Key, Modifier};
+use domain::action::{Action, Key, Modifier, SpreadsheetApp};
 use enigo::{Direction, Enigo, Keyboard, Settings};
+use std::time::Duration;
 
 /// The operating systems whose keys differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +33,15 @@ pub enum Stroke {
     Click(enigo::Key),
     /// Hold the first key, click the second, release the first.
     Chord(enigo::Key, enigo::Key),
+    /// Hold these keys, click the last one, release them.
+    Shortcut(Vec<enigo::Key>, enigo::Key),
+    /// Give the target app time to open a dialog or move the focus.
+    Wait(Duration),
 }
+
+/// How long a spreadsheet gets to open its « go to » box, and to take the
+/// reference typed into it.
+pub const JUMP_DELAY: Duration = Duration::from_millis(250);
 
 /// The strokes of a domain action under `os`.
 pub fn strokes(action: &Action, os: Os) -> Vec<Stroke> {
@@ -45,6 +54,23 @@ pub fn strokes(action: &Action, os: Os) -> Vec<Stroke> {
         Action::Backspace(count) => vec![Stroke::Click(enigo::Key::Backspace); *count],
         // Not keyboard actions: the application handles them.
         Action::Speak(_) | Action::SetMode(_) => Vec::new(),
+        Action::GoToCell(app, reference) => vec![
+            opening(*app, os),
+            Stroke::Wait(JUMP_DELAY),
+            Stroke::Text(reference.clone()),
+            Stroke::Wait(JUMP_DELAY),
+            Stroke::Click(enigo::Key::Return),
+        ],
+    }
+}
+
+/// The keys that open the spreadsheet's « go to » box.
+fn opening(app: SpreadsheetApp, os: Os) -> Stroke {
+    let primary = modifier_of(Modifier::Primary, os);
+    match app {
+        SpreadsheetApp::Excel => Stroke::Click(enigo::Key::F5),
+        SpreadsheetApp::Calc => Stroke::Shortcut(vec![primary, enigo::Key::Shift], enigo::Key::F5),
+        SpreadsheetApp::GoogleSheets => Stroke::Chord(primary, enigo::Key::Unicode('g')),
     }
 }
 
@@ -98,6 +124,29 @@ impl EnigoKeyboard {
                 // Always release the modifier, even if the click failed.
                 self.enigo.key(*held, Direction::Release)?;
                 clicked
+            }
+            Stroke::Shortcut(held, key) => {
+                let mut pressed = 0;
+                let mut result = Ok(());
+                for modifier in held {
+                    result = self.enigo.key(*modifier, Direction::Press);
+                    if result.is_err() {
+                        break;
+                    }
+                    pressed += 1;
+                }
+                if result.is_ok() {
+                    result = self.enigo.key(*key, Direction::Click);
+                }
+                // Always release what was pressed, even if a key failed.
+                for modifier in held[..pressed].iter().rev() {
+                    self.enigo.key(*modifier, Direction::Release)?;
+                }
+                result
+            }
+            Stroke::Wait(delay) => {
+                std::thread::sleep(*delay);
+                Ok(())
             }
         }
     }
@@ -159,6 +208,51 @@ mod tests {
         assert_eq!(
             strokes(&Action::Combo(Modifier::Word, Key::Backspace), os),
             vec![Stroke::Chord(held, K::Backspace)]
+        );
+    }
+
+    /// Opens the spreadsheet's « go to », then types the reference there.
+    fn jump(opening: Stroke) -> Vec<Stroke> {
+        vec![
+            opening,
+            Stroke::Wait(JUMP_DELAY),
+            Stroke::Text("B12".into()),
+            Stroke::Wait(JUMP_DELAY),
+            Stroke::Click(K::Return),
+        ]
+    }
+
+    #[rstest]
+    #[case(SpreadsheetApp::Excel, Os::Windows, Stroke::Click(K::F5))]
+    #[case(SpreadsheetApp::Excel, Os::MacOs, Stroke::Click(K::F5))]
+    #[case(
+        SpreadsheetApp::Calc,
+        Os::Windows,
+        Stroke::Shortcut(vec![K::Control, K::Shift], K::F5)
+    )]
+    #[case(
+        SpreadsheetApp::Calc,
+        Os::MacOs,
+        Stroke::Shortcut(vec![K::Meta, K::Shift], K::F5)
+    )]
+    #[case(
+        SpreadsheetApp::GoogleSheets,
+        Os::Linux,
+        Stroke::Chord(K::Control, K::Unicode('g'))
+    )]
+    #[case(
+        SpreadsheetApp::GoogleSheets,
+        Os::MacOs,
+        Stroke::Chord(K::Meta, K::Unicode('g'))
+    )]
+    fn a_cell_is_reached_with_the_keys_of_its_spreadsheet(
+        #[case] app: SpreadsheetApp,
+        #[case] os: Os,
+        #[case] opening: Stroke,
+    ) {
+        assert_eq!(
+            strokes(&Action::GoToCell(app, "B12".into()), os),
+            jump(opening)
         );
     }
 

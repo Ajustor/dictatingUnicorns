@@ -532,7 +532,9 @@ impl DictationService {
 
 /// The grammar the settings describe.
 fn grammar_of(settings: &Settings) -> CommandGrammar {
-    let grammar = CommandGrammar::french().with_cell_line_break(settings.cell_line_break);
+    let grammar = CommandGrammar::french()
+        .with_cell_line_break(settings.cell_line_break)
+        .with_spreadsheet(settings.spreadsheet);
     match grammar
         .clone()
         .with_decimal_separator(settings.decimal_separator)
@@ -555,6 +557,7 @@ mod tests {
     use crate::ports::SttOptions;
     use crate::use_cases::transcribe::TranscribeSpeech;
     use domain::action::Key;
+    use domain::action::SpreadsheetApp;
     use domain::mode::TriggerMode;
     use domain::settings::{Hotkey, HotkeyKey, HotkeyModifiers};
     use std::time::Duration;
@@ -1277,5 +1280,20 @@ mod tests {
         rig.key(KeyState::Released);
         rig.key(KeyState::Pressed);
         assert_eq!(rig.keys.all(), vec![Action::Type("12.5".into())]);
+    }
+
+    #[test]
+    fn a_cell_is_reached_with_the_spreadsheet_of_the_settings() {
+        let settings = Settings {
+            default_mode: DictationMode::Spreadsheet,
+            spreadsheet: SpreadsheetApp::GoogleSheets,
+            ..Settings::default()
+        };
+        let mut rig = Rig::new(settings, &["Cellule B12."]);
+        rig.dictate();
+        assert_eq!(
+            rig.keys.all(),
+            vec![Action::GoToCell(SpreadsheetApp::GoogleSheets, "B12".into())]
+        );
     }
 }
