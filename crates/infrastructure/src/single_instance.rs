@@ -89,8 +89,11 @@ impl Listener {
             .name("single-instance".into())
             .spawn(move || {
                 for stream in self.socket.incoming().flatten() {
-                    if answer(stream, &self.user) {
+                    if is_mine(&stream, &self.user) {
+                        // Shown before the answer: once told, the second
+                        // instance may quit at once.
                         show();
+                        let _ = writeln!(&stream, "{YES}");
                     }
                 }
             })
@@ -99,18 +102,11 @@ impl Listener {
 }
 
 /// Reads one request; whether it came from this user's app.
-fn answer(stream: TcpStream, user: &str) -> bool {
+fn is_mine(stream: &TcpStream, user: &str) -> bool {
     let _ = stream.set_read_timeout(Some(PATIENCE));
     let mut request = String::new();
-    let mut reader = BufReader::new(&stream);
-    if reader.read_line(&mut request).is_err() {
-        return false;
-    }
-    let mine = request.trim() == format!("{ASK} {user}");
-    if mine {
-        let _ = writeln!(&stream, "{YES}");
-    }
-    mine
+    BufReader::new(stream).read_line(&mut request).is_ok()
+        && request.trim() == format!("{ASK} {user}")
 }
 
 #[cfg(test)]
