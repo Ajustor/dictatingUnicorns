@@ -5,6 +5,8 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Ajouté
 
 - Raccourcis personnalisables dans les réglages : cliquer sur la touche de
