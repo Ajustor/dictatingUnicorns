@@ -378,17 +378,28 @@ impl eframe::App for DictatingUnicorns {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.listen();
         self.tray(ctx);
-        let intent = presentation::main_window::show(
-            ctx,
-            self.icon.as_ref(),
-            &self.status,
-            &self.recent,
-            std::time::Instant::now(),
-        );
         let level = self
             .channels
             .as_ref()
             .map_or(0.0, |channels| channels.meter.level());
+        let read_key = self
+            .settings
+            .read_selection_hotkey
+            .map(|key| hotkey_label(&key, cfg!(target_os = "macos")));
+        let dashboard = presentation::main_window::Dashboard {
+            status: &self.status,
+            recent: &self.recent,
+            now: std::time::Instant::now(),
+            level,
+            microphone: self
+                .settings
+                .microphone
+                .as_deref()
+                .unwrap_or("Micro par défaut du système"),
+            read_key: read_key.as_deref(),
+            tray: self.tray.is_some(),
+        };
+        let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &dashboard);
         self.show_bubble(ctx, level);
         let keys = self.keys();
         let from_settings = self
@@ -428,8 +439,8 @@ fn viewport() -> egui::ViewportBuilder {
         .with_title(i18n::APP_NAME)
         // Wayland app id / X11 WM_CLASS, for the desktop's icon and name.
         .with_app_id("dictating-unicorns")
-        .with_inner_size([720.0, 480.0])
-        .with_min_inner_size([400.0, 300.0]);
+        .with_inner_size([900.0, 600.0])
+        .with_min_inner_size([640.0, 460.0]);
     if let Some(icon) = icon_data() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }

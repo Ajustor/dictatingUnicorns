@@ -17,6 +17,12 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Dernières dictées dans la fenêtre principale, avec Relire (à voix haute)
   et Copier. Gardées en mémoire seulement : effacées à la fermeture.
 
+### Modifié
+
+- La fenêtre principale devient un tableau de bord : l'état et le mode à
+  gauche, le micro avec son niveau pendant la dictée, les raccourcis, et
+  les dernières dictées à droite.
+
 ## [0.1.1] - 2026-12-10
 
 ### Ajouté
