@@ -5,6 +5,8 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Corrigé
 
 - Transcription huit fois plus rapide sous Windows : whisper.cpp était
