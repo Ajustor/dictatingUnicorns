@@ -8,8 +8,10 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Ajouté
 
 - Icône dans la barre système : ouvrir l'app, passer en mode texte ou
-  tableur, réglages, quitter. Fermer la fenêtre la réduit : la dictée reste
-  disponible ; « Quitter » arrête l'app.
+  tableur, réglages, quitter. Fermer la fenêtre la range dans la barre
+  système : la dictée reste disponible ; « Quitter » arrête l'app.
+- Relancer l'app quand elle tourne déjà rouvre sa fenêtre au lieu d'en
+  démarrer une seconde.
 - Bulle de dictée : elle remplace la pastille d'écoute et affiche, au fil
   des pauses, les phrases tapées (« efface ça » les retire aussi de la
   bulle), le niveau du micro et le mode. Elle reste trois secondes après

@@ -40,8 +40,12 @@ struct DictatingUnicorns {
     tray: Option<tray::Tray>,
     /// The mode ticked in the tray.
     tray_mode: domain::mode::DictationMode,
-    /// « Quitter » was chosen: the window really closes.
+    /// « Quitter » was chosen: the app really closes.
     quitting: bool,
+    /// Whether the dashboard window is open.
+    main_open: bool,
+    /// Another launch asked to show the dashboard.
+    surface: crossbeam_channel::Receiver<()>,
     update_news: crossbeam_channel::Receiver<presentation::update_news::UpdateNews>,
     /// What the current dictation typed, for the floating bubble.
     bubble: presentation::bubble::Bubble,
@@ -50,7 +54,10 @@ struct DictatingUnicorns {
 }
 
 impl DictatingUnicorns {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        listener: Option<infrastructure::single_instance::Listener>,
+    ) -> Self {
         let palettes = unicorns_ui::Palettes::family();
         unicorns_ui::install(&cc.egui_ctx, &palettes, egui::ThemePreference::System);
         let (settings, notice) = load_settings();
@@ -99,11 +106,24 @@ impl DictatingUnicorns {
         .map_err(|e| log::warn!("icône de la barre système : {e}"))
         .ok();
         let tray_mode = settings.default_mode;
+        let (surface_tx, surface) = crossbeam_channel::unbounded();
+        if let Some(listener) = listener {
+            let wake = cc.egui_ctx.clone();
+            let served = listener.serve(move || {
+                let _ = surface_tx.send(());
+                wake.request_repaint();
+            });
+            if let Err(e) = served {
+                log::warn!("instance unique : {e}");
+            }
+        }
         Self {
             icon: icon_texture(&cc.egui_ctx),
             tray,
             tray_mode,
             quitting: false,
+            main_open: true,
+            surface,
             hotkeys,
             channels,
             status,
@@ -116,12 +136,11 @@ impl DictatingUnicorns {
         }
     }
 
-    /// What the tray asked, and the window's close button: with a tray, the
-    /// window is minimized and the app keeps listening for the hotkeys. Not
-    /// hidden: a hidden window gets no frame, so neither the dictation
-    /// bubble nor the tray's actions would show. An update waiting for
-    /// the app to quit makes the close button quit.
+    /// What the tray asked, and another launch.
     fn tray(&mut self, ctx: &egui::Context) {
+        if self.surface.try_iter().count() > 0 {
+            self.open_main(ctx);
+        }
         let actions = self
             .tray
             .as_ref()
@@ -129,31 +148,60 @@ impl DictatingUnicorns {
             .unwrap_or_default();
         for action in actions {
             match action {
-                tray::TrayAction::Open => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                tray::TrayAction::Open => self.open_main(ctx),
                 tray::TrayAction::Mode(mode) => self.ask(Request::SwitchMode(mode)),
                 tray::TrayAction::Settings => self.handle(ctx, UiIntent::OpenSettings),
-                tray::TrayAction::Quit => {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                tray::TrayAction::Quit => self.quit(ctx),
             }
-        }
-        if self.tray.is_some()
-            && !self.quitting
-            && !self.updates.pending.is_waiting()
-            && ctx.input(|i| i.viewport().close_requested())
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         if let Some(tray) = &self.tray {
             if self.status.mode != self.tray_mode {
                 self.tray_mode = self.status.mode;
                 tray.show_mode(self.tray_mode);
             }
+        }
+    }
+
+    /// Opens the dashboard, or brings it forward.
+    fn open_main(&mut self, ctx: &egui::Context) {
+        self.main_open = true;
+        ctx.send_viewport_cmd_to(main_id(), egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(main_id(), egui::ViewportCommand::Focus);
+    }
+
+    /// Closes the host window, which ends the app.
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+    }
+
+    /// The dashboard, in a window of its own; also whether its close
+    /// button was pressed.
+    fn show_main(
+        &self,
+        ctx: &egui::Context,
+        dashboard: &presentation::main_window::Dashboard<'_>,
+    ) -> (Option<UiIntent>, bool) {
+        if !self.main_open {
+            return (None, false);
+        }
+        let mut intent = None;
+        let mut closed = false;
+        ctx.show_viewport_immediate(main_id(), main_viewport(), |ctx, _| {
+            intent = presentation::main_window::show(ctx, self.icon.as_ref(), dashboard);
+            closed = ctx.input(|i| i.viewport().close_requested());
+        });
+        (intent, closed)
+    }
+
+    /// The dashboard's close button: the app stays in the tray, the
+    /// hotkeys still on; without a tray, or with an update waiting for
+    /// the app to quit, it quits.
+    fn close_main(&mut self, ctx: &egui::Context) {
+        if self.tray.is_some() && !self.updates.pending.is_waiting() {
+            self.main_open = false;
+        } else {
+            self.quit(ctx);
         }
     }
 
@@ -399,7 +447,10 @@ impl eframe::App for DictatingUnicorns {
             read_key: read_key.as_deref(),
             tray: self.tray.is_some(),
         };
-        let intent = presentation::main_window::show(ctx, self.icon.as_ref(), &dashboard);
+        let (intent, closed) = self.show_main(ctx, &dashboard);
+        if closed {
+            self.close_main(ctx);
+        }
         self.show_bubble(ctx, level);
         let keys = self.keys();
         let from_settings = self
@@ -432,9 +483,36 @@ fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     Some(ctx.load_texture("app_icon", image, egui::TextureOptions::LINEAR))
 }
 
-/// The main window: without the system's frame, the title bar being the
+/// The dashboard's window.
+fn main_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("dashboard")
+}
+
+/// The host window: eframe's root, which the app needs alive to get its
+/// frames (a hidden one gets none on Windows, so the bubble and the tray
+/// would stop). One pixel, transparent, click-through, out of the taskbar:
+/// nobody sees it, and the dashboard can really close.
+fn host_viewport() -> egui::ViewportBuilder {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(i18n::APP_NAME)
+        .with_app_id("dictating-unicorns")
+        .with_inner_size([1.0, 1.0])
+        .with_position([0.0, 0.0])
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_mouse_passthrough(true)
+        .with_taskbar(false)
+        .with_resizable(false)
+        .with_active(false);
+    if let Some(icon) = icon_data() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
+    viewport
+}
+
+/// The dashboard: without the system's frame, the title bar being the
 /// app's (unicorns-ui), except on macOS, which keeps its buttons over it.
-fn viewport() -> egui::ViewportBuilder {
+fn main_viewport() -> egui::ViewportBuilder {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(i18n::APP_NAME)
         // Wayland app id / X11 WM_CLASS, for the desktop's icon and name.
@@ -457,15 +535,24 @@ fn viewport() -> egui::ViewportBuilder {
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     log::info!("{} {}", i18n::APP_NAME, env!("CARGO_PKG_VERSION"));
+    use infrastructure::single_instance::{claim, current_user, port_for, Instance};
+    let user = current_user();
+    let listener = match claim(port_for(&user), &user) {
+        Instance::Running => {
+            log::info!("déjà lancé : le tableau de bord de l'autre s'affiche");
+            return Ok(());
+        }
+        Instance::First(listener) => listener,
+    };
 
     let options = eframe::NativeOptions {
-        viewport: viewport(),
+        viewport: host_viewport(),
         ..Default::default()
     };
     eframe::run_native(
         i18n::APP_NAME,
         options,
-        Box::new(|cc| Ok(Box::new(DictatingUnicorns::new(cc)))),
+        Box::new(|cc| Ok(Box::new(DictatingUnicorns::new(cc, listener)))),
     )
     .map_err(|e| anyhow::anyhow!("la fenêtre n'a pas pu s'ouvrir : {e}"))
 }

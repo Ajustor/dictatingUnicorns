@@ -8,6 +8,7 @@ pub mod models;
 pub mod output;
 pub mod placeholders;
 pub mod settings;
+pub mod single_instance;
 pub mod stt;
 pub mod tts;
 pub mod update;
