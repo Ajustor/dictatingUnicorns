@@ -1,0 +1,20 @@
+# whisper.cpp's CPU code (ggml), for every build of the app.
+#
+# Not GGML_NATIVE: it targets the build machine's processor, and a release
+# built on a CI runner with AVX-512 would crash on the user's computer.
+# AVX2, FMA and F16C instead: every x86-64 PC since 2013 has them. Ignored
+# on ARM (Apple Silicon), where NEON is always there.
+[env]
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+
+# With MSVC, the cmake crate empties the optimisation flags of the CMake
+# configuration named by CMAKE_BUILD_TYPE; in release, whisper-rs-sys names
+# « Release », the very one it builds, so whisper.cpp ran unoptimised (24 s
+# for a 4 s sentence instead of 3). cl.exe reads CL before its command
+# line: /O2 then applies where the project sets no optimisation, and an
+# explicit /Od, later on the line, still wins.
+CL = "/O2"

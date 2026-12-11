@@ -5,6 +5,14 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+### Corrigé
+
+- Transcription huit fois plus rapide sous Windows : whisper.cpp était
+  compilé sans optimisation dans les versions publiées (24 s pour une
+  phrase de 4 s, 3 s désormais). Il vise aussi les processeurs AVX2 au lieu
+  de celui de la machine de compilation, qui pouvait faire planter l'app
+  sur un PC plus ancien.
+
 ### Ajouté
 
 - Icône dans la barre système : ouvrir l'app, passer en mode texte ou

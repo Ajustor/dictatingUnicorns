@@ -34,10 +34,12 @@ fn threads() -> i32 {
 
 impl SpeechToText for WhisperStt {
     fn transcribe(&self, clip: &AudioClip, options: &SttOptions) -> Result<Transcript, SttError> {
+        let started = std::time::Instant::now();
         let mut state = self
             .context
             .create_state()
             .map_err(|e| SttError::Engine(e.to_string()))?;
+        let prepared = started.elapsed();
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(&options.language));
         params.set_n_threads(threads());
@@ -61,6 +63,12 @@ impl SpeechToText for WhisperStt {
                 .map_err(|e| SttError::Engine(e.to_string()))?;
             text.push_str(&part);
         }
+        log::info!(
+            "transcription : {} ms pour {} ms de son (dont {} ms de préparation)",
+            started.elapsed().as_millis(),
+            clip.duration().as_millis(),
+            prepared.as_millis()
+        );
         Ok(Transcript {
             text: text.trim().to_string(),
             language: options.language.clone(),
@@ -109,9 +117,16 @@ mod tests {
             .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
             .collect();
         let stt = WhisperStt::load(Path::new(&model)).expect("model loads");
+        let clip = AudioClip::new(samples);
+        let started = std::time::Instant::now();
         let transcript = stt
-            .transcribe(&AudioClip::new(samples), &SttOptions::default())
+            .transcribe(&clip, &SttOptions::default())
             .expect("transcribes");
+        println!("première : {:?}", started.elapsed());
+        let started = std::time::Instant::now();
+        stt.transcribe(&clip, &SttOptions::default())
+            .expect("transcribes");
+        println!("seconde : {:?}", started.elapsed());
         println!("transcription : {:?}", transcript.text);
         assert!(
             transcript.text.to_lowercase().contains("licorne"),

@@ -69,6 +69,7 @@ lto = true
 codegen-units = 1
 strip = true
 
-# whisper.cpp is far too slow unoptimised: build it optimised even in debug.
+# whisper.cpp is far too slow unoptimised: build it optimised even in debug
+# (with MSVC, see also .cargo/config.toml).
 [profile.dev.package.whisper-rs-sys]
 opt-level = 3
