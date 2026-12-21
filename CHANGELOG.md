@@ -5,6 +5,22 @@ fichier suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
+### Corrigé
+
+- Sur un processeur sans les instructions AVX2, FMA ou F16C (certains
+  Celeron, Pentium ou Atom), l'app se fermait d'un coup à la première
+  transcription. Elle le signale désormais dans la fenêtre, avant même de
+  télécharger le modèle.
+
+### Ajouté
+
+- Journal dans un fichier, pour comprendre un plantage :
+  `%APPDATA%\dictatingUnicorns\logs\dictating-unicorns.log` sous Windows
+  (`~/.local/share` sous Linux, `~/Library/Application Support` sous macOS).
+  Il garde les sessions précédentes et ne contient jamais le texte dicté.
+
 ## [0.3.0] - 2026-12-11
 
 ### Ajouté
