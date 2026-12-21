@@ -4,14 +4,17 @@
 //! message. Checked before the model is even downloaded.
 
 /// The instructions whisper.cpp is built with, on x86-64.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 const REQUIRED: [&str; 3] = ["avx2", "fma", "f16c"];
 
 /// The required instructions `has` says are missing, in order.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 fn missing(has: impl Fn(&str) -> bool) -> Vec<&'static str> {
     REQUIRED.into_iter().filter(|name| !has(name)).collect()
 }
 
 /// Why whisper.cpp cannot run on this processor, or `None` if it can.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 fn refusal(missing: &[&str]) -> Option<String> {
     if missing.is_empty() {
         return None;
