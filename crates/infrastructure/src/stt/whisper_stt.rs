@@ -19,6 +19,7 @@ impl WhisperStt {
         let path = path
             .to_str()
             .ok_or_else(|| SttError::Engine("chemin du modèle illisible".into()))?;
+        log::info!("chargement du modèle : {path}");
         let context = WhisperContext::new_with_params(path, WhisperContextParameters::default())
             .map_err(|e| SttError::Engine(e.to_string()))?;
         Ok(Self { context })
@@ -34,6 +35,11 @@ fn threads() -> i32 {
 
 impl SpeechToText for WhisperStt {
     fn transcribe(&self, clip: &AudioClip, options: &SttOptions) -> Result<Transcript, SttError> {
+        log::info!(
+            "transcription de {} ms de son sur {} threads",
+            clip.duration().as_millis(),
+            threads()
+        );
         let started = std::time::Instant::now();
         let mut state = self
             .context
@@ -53,6 +59,7 @@ impl SpeechToText for WhisperStt {
         if let Some(previous) = &options.previous {
             params.set_initial_prompt(previous);
         }
+        log::info!("état prêt, calcul whisper.cpp");
         state
             .full(params, &clip.samples)
             .map_err(|e| SttError::Engine(e.to_string()))?;

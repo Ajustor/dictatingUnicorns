@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod hotkeys;
+pub mod logging;
 pub mod models;
 pub mod output;
 pub mod placeholders;

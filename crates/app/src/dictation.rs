@@ -20,6 +20,7 @@ use infrastructure::models::http_model_store::HttpModelStore;
 use infrastructure::output::clipboard_selection::ClipboardSelection;
 use infrastructure::output::enigo_keyboard::EnigoKeyboard;
 use infrastructure::placeholders::{NoCues, NoKeyboard, NoSelection, NoVoice};
+use infrastructure::stt::cpu;
 use infrastructure::stt::whisper_stt::WhisperStt;
 use infrastructure::tts::system_tts::SystemTts;
 use infrastructure::vad::energy::EnergyDetector;
@@ -111,6 +112,12 @@ fn prepare_engine(
     model: domain::settings::ModelId,
     notify: &dyn Fn(ModelStatus),
 ) -> Option<WhisperStt> {
+    // Refused before the download: whisper.cpp would crash the whole app.
+    if let Some(why) = cpu::unsupported() {
+        log::error!("{why}");
+        notify(ModelStatus::Failed(why));
+        return None;
+    }
     let Some(store) = HttpModelStore::in_data_dir() else {
         notify(ModelStatus::Failed("dossier de données introuvable".into()));
         return None;

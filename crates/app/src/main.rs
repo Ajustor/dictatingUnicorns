@@ -523,9 +523,51 @@ fn main_viewport() -> egui::ViewportBuilder {
     }
 }
 
+/// The log goes to a file (the published app has no console; in debug, to
+/// the terminal), with what helps understand a crash: version, system,
+/// processor, and any panic with its place.
+fn start_logging() {
+    let mut builder =
+        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    let file = if cfg!(debug_assertions) {
+        None
+    } else {
+        infrastructure::logging::log_path().and_then(|path| {
+            infrastructure::logging::open_log(&path)
+                .map(|file| (file, path))
+                .ok()
+        })
+    };
+    let path = file.as_ref().map(|(_, path)| path.clone());
+    if let Some((file, _)) = file {
+        builder.target(env_logger::Target::Pipe(Box::new(file)));
+    }
+    builder.init();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        log::error!(
+            "panic dans le thread {} : {info}",
+            thread.name().unwrap_or("sans nom")
+        );
+        default_hook(info);
+    }));
+    log::info!(
+        "{} {} ({} {}), {} cœurs, processeur : {}",
+        i18n::APP_NAME,
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::thread::available_parallelism().map_or(0, |n| n.get()),
+        infrastructure::stt::cpu::summary()
+    );
+    if let Some(path) = path {
+        log::info!("journal : {}", path.display());
+    }
+}
+
 fn main() -> anyhow::Result<()> {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    log::info!("{} {}", i18n::APP_NAME, env!("CARGO_PKG_VERSION"));
+    start_logging();
     use infrastructure::single_instance::{claim, current_user, port_for, Instance};
     let user = current_user();
     let listener = match claim(port_for(&user), &user) {
